@@ -313,6 +313,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 |---|---|
 | `skills/`, `hooks/`, `bin/` | `/slash-rc`, the hooks (each does nothing while no session is shared), the command line |
 | `lib/hook.mjs` | What each hook does, the courier included |
+| `lib/orders.mjs`, `lib/cleared.mjs` | What a phone can order in a session, and how the session that its `/clear` begins stays shared |
 | `hooks/mod.mjs` | What newer versions of Claude Code run inside themselves: it refuses a `/slash-rc` that nobody typed, and carries out a phone's orders |
 | `lib/daemon.mjs`, `lib/localapi.mjs` | The bridge, and its private socket for hooks and the command line |
 | `lib/core.mjs` | The rules: who sees which session, prompts, messages, stop |

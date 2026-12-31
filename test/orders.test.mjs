@@ -11,7 +11,7 @@ import { GuestStore } from "../lib/cloud/guests.mjs";
 import { Core } from "../lib/core.mjs";
 import { Names } from "../lib/names.mjs";
 import { menuOf } from "../lib/orders.mjs";
-import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
+import { DEFAULTS, P, ensureHome } from "../lib/paths.mjs";
 import { prove } from "../lib/proof.mjs";
 
 ensureHome();
@@ -209,4 +209,115 @@ test("a guest suggests a command: accepted, it runs as one from the phone, once;
     assert.equal((await decide(y, "dismiss")).state, "dismissed", "it stayed open");
   }
   assert.equal(c.s.msgs.size, 0);
+});
+
+// ---- /clear from a phone
+
+// As Claude Code does it: the old session's hook says that it was cleared, one of the new one says so in the same process, and the mod names both.
+async function clearing(t, { scopes = [] } = {}) {
+  const c = await start(t), { core, s } = c;
+  for (const k of scopes) core.turnOn({ sid: "atlas" }, k);
+  await core.knowProcess(s, process.pid);
+  c.gate = () => fs.existsSync(P.clearing);
+  c.give = async () => { const { order } = await c.order("command", "clear"); c.id = order.id; await c.first; };
+  c.end = () => s.driver.event({ event: "end", reason: "clear" });
+  c.hook = (more = {}) => core.orders.cleared.says({ sid: "new", pid: process.pid, transcript: path.join(path.dirname(c.transcript), "new.jsonl"), ...more });
+  c.byMod = (more = {}) => core.orders.cleared.says({ sid: "new", mid: "m1", id: c.id, was: "atlas", ...more });
+  c.shared = () => [...core.sessions.keys()].join();
+  return c;
+}
+const settled = () => new Promise((r) => setTimeout(r, 150)); // it asks the system about the process
+
+test("a phone's /clear: the new session is shared as the old one was, with its name, for the person's own and without guests, and the phone is led there", async (t) => {
+  const c = await clearing(t, { scopes: ["lan"] }), { core } = c;
+  await c.ask(c.ada, "POST /api/sessions/atlas/guests", { guest: BOB, on: true });
+  await c.ask(c.bob, "POST /api/sessions/atlas/suggest", { id: id(), text: "Try again" });
+  core.nameSession(c.s, "My work");
+  assert.equal(c.gate(), false);
+  await c.give();
+  assert.equal(c.gate(), true);
+  c.end();
+  const [{ nonce }, { to }] = await Promise.all([c.hook(), c.byMod()]), s = core.get("new");
+  assert.deepEqual([to, c.shared(), core.summary(s).title, s.scopes.lan, s.scopes.cloud, s.scopes.slack, s.pid], ["new", "new", "My work", true, true, false, process.pid]);
+  assert.deepEqual([s.driver.nonce, nonce === c.s.driver.nonce, s.driver.proves, c.gate()], [nonce, false, true, false]);
+  assert.deepEqual([core.guests.who("new"), core.guests.open("new"), s.msgs.size, s.asks.size], [[], [], 0, 0]);
+  assert.deepEqual([c.said().at(-1).id, c.said().at(-1).state, c.said().at(-1).to], [c.id, "done", "new"]);
+  const events = c.ada.got.map(([e, d]) => (e === "gone" ? "gone" : e === "order" ? d.order.state : "")).filter(Boolean);
+  assert.deepEqual(events, ["waits", "runs", "gone", "done"]);
+  assert.deepEqual(c.open({ id: "ada", name: "ada", via: "cloud" }).got[0][1].orders.map((x) => x.order.to), ["new"], "also a phone that was away in that moment");
+  assert.equal(c.bob.got.filter(([e]) => e === "gone").length, 1);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(c.bob.got.filter(([, d]) => d.sid === "new" || d.order), []);
+  // Once: nothing else can come by it.
+  assert.deepEqual([await c.hook({ sid: "third" }), await c.byMod({ sid: "third" }), c.shared()], [null, null, "new"]);
+});
+
+test("nothing else gets into a cleared session's place: another process, another mod, another order, two that disagree, or one that comes late", async (t) => {
+  for (const [what, hook, mod] of [["another process", { pid: process.ppid }, {}], ["another mod", {}, { mid: "m2" }], ["another order", {}, { id: id() }], ["another old session", {}, { was: "other" }], ["they disagree", { sid: "other" }, {}], ["only the mod", null, {}], ["only the hook", {}, null], ["no id", { sid: "../x" }, { sid: "../x" }]]) {
+    const c = await clearing(t);
+    await c.give();
+    c.end();
+    if (hook) c.hook(hook);
+    if (mod) c.byMod(mod);
+    await settled();
+    assert.equal(c.shared(), "", what);
+    c.core.orders.cleared.drop();
+    assert.deepEqual([c.core.orders.all.size, c.gate()], [0, false], what);
+  }
+  const c = await clearing(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await c.give();
+  c.end();
+  t.mock.timers.tick(15e3);
+  assert.deepEqual([c.gate(), await c.hook(), await c.byMod()], [false, null, null]);
+  t.mock.timers.reset();
+  assert.equal(c.shared(), "");
+});
+
+test("a /clear that no phone ordered ends the sharing, also while another order runs; and so does one whose phone was removed, or that a restart falls into", async (t) => {
+  const typed = await clearing(t);
+  typed.end();
+  assert.deepEqual([await typed.hook(), typed.shared(), typed.gate()], [null, "", false]);
+  const other = await clearing(t), { order } = await other.order("command", "context");
+  await other.first;
+  other.id = order.id;
+  other.end();
+  assert.deepEqual([await other.hook(), await other.byMod(), other.shared()], [null, null, ""]);
+  const gone = await clearing(t);
+  await gone.give();
+  gone.end();
+  gone.core.devices.cloud.all.shift();
+  await Promise.all([gone.hook(), gone.byMod()]);
+  assert.equal(gone.shared(), "");
+  const again = await clearing(t);
+  await again.give();
+  again.end();
+  const core = new Core({ config: structuredClone(DEFAULTS), devices: again.core.devices });
+  assert.deepEqual([await core.orders.cleared.says({ sid: "new", pid: process.pid }), again.gate()], [null, false]);
+  again.core.orders.cleared.drop();
+});
+
+test("what was turned off in between stays off, and an answer of the mod without a new session changes nothing", async (t) => {
+  const c = await clearing(t, { scopes: ["lan"] });
+  await c.give();
+  c.end();
+  c.core.turnAllOff("cloud", "off");
+  await Promise.all([c.hook(), c.byMod()]);
+  assert.deepEqual([c.core.get("new").scopes.lan, c.core.get("new").scopes.cloud], [true, false]);
+  const d = await clearing(t);
+  await d.give();
+  await d.mod({ did: { id: d.id, ok: true, text: "Another plugin answers" } });
+  assert.deepEqual([d.said().at(-1).state, "to" in d.said().at(-1), d.gate(), d.shared()], ["done", false, false, "atlas"]);
+  d.end();
+  assert.deepEqual([await d.byMod(), d.shared()], [null, ""]);
+});
+
+test("as long as the old session hasn't been cleared, nothing is shared in its place", async (t) => {
+  const c = await clearing(t);
+  await c.give();
+  const all = Promise.all([c.hook(), c.byMod()]);
+  await settled();
+  assert.equal(c.shared(), "atlas");
+  c.end();
+  assert.deepEqual([(await all)[1], c.shared()], [{ to: "new" }, "new"]);
 });

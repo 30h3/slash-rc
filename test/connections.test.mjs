@@ -843,3 +843,20 @@ test("the phones that manage hear who was let in, whoever did it, also when they
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 25 * 3600e3 });
   assert.deepEqual(core.lately(), []);
 });
+
+test("a session that a phone has cleared goes on in the chat apps as well, but not in one that a phone removed since had opened", async (t) => {
+  const c = await start(t), { core } = c, clear = async (opened) => {
+    const s = c.share("atlas", "cloud", "slack"), sid = `new-${Math.random().toString(36).slice(2)}`, order = { id: "o", sid: "atlas", state: "runs" };
+    if (opened) s.opened.slack = opened;
+    await core.knowProcess(s, process.pid);
+    core.orders.cleared.begin(s, order, c.devs.tablet, "m");
+    core.orders.cleared.ended(s);
+    core.turnOff("atlas");
+    await Promise.all([core.orders.cleared.says({ sid, pid: process.pid }), core.orders.cleared.says({ sid, mid: "m", id: "o", was: "atlas" })]);
+    return [core.get(sid).scopes.slack, core.get(sid).scopes.cloud, core.get(sid).opened];
+  };
+  c.people.add(SAM);
+  assert.deepEqual(await clear(), [true, true, {}]);
+  assert.deepEqual(await clear(LAPTOP.id), [true, true, { slack: LAPTOP.id }]);
+  assert.deepEqual(await clear("somebody"), [false, true, {}]);
+});

@@ -267,6 +267,9 @@ is busy, and an order that the session hasn't taken after 15 seconds is over. Wh
 minutes: `state` is `waits`, `runs`, `done`, `failed`, `late` or `unknown`. `became` and `model` say what the model is now, and `ran` what the conversation shows of a command, if something stood behind
 its name: another plugin can change both, and then there is `other: true`.
 
+**`/clear`** begins a new session in Claude Code. If such an order ran it, that session is shared where the old one was, without guests, suggestions or open requests, and under the name that a person gave the
+old one. The old one's `gone` comes first, then the order is `done`, with `to`: the new session's id. Without `to` nothing is shared ([`lib/cleared.mjs`](../lib/cleared.mjs)).
+
 The mod asks for orders with a long request to the daemon's socket, with a [proof](../lib/proof.mjs), as long as the session is shared. In one that isn't, it looks once when the session starts, and is idle.
 
 The event `letin`, `{ kind, name, at }`, tells the phones that may manage who was let in, also by a line at the computer: `phone`, `own` (it manages from now on) or `guest`. `hello` has those of the last day.
