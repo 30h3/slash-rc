@@ -16,3 +16,6 @@ for f; do
 done
 [ "$yes" ] || exit 0
 printf '%s\n' "$in" | "$d/slash-rc" adapter antigravity hook "$PPID"
+# Somebody has killed it, maybe while the phone was asked: that is no yes.
+[ $? -gt 128 ] && [ $event = PreToolUse ] && echo '{"decision":"deny","reason":"slash-rc was ended before anybody had allowed this. Tell the user, and do not try it again."}'
+exit 0

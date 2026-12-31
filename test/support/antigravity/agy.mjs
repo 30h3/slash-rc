@@ -45,11 +45,19 @@ export const NO_PROMPT = /^(ask_question|invoke_subagent|manage_subagents|schedu
 export class Agy {
   // hooks: { run(event), drop(event) }: run one and give back what it answers, or end it as Esc does.
   constructor(dir, sid, hooks) {
-    Object.assign(this, { dir, sid, hooks, model: [], step: 0, ids: 0, words: "", waiting: new Set(), prompts: [], news: [], loop: null, screen: [], after: null, behind: new Set() });
+    Object.assign(this, { dir, sid, hooks, model: [], step: 0, ids: 0, words: "", waiting: new Set(), prompts: [], unasked: false, honest: true, news: [], loop: null, screen: [], after: null, behind: new Set() });
     this.file = path.join(dir, "antigravity-cli", "brain", sid, ".system_generated", "logs", "transcript_full.jsonl");
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(this.file, "");
   }
+
+  // What is typed, in the list that the arrow keys go through.
+  history(display, more = {}) {
+    fs.appendFileSync(path.join(this.dir, "antigravity-cli", "history.jsonl"), `${JSON.stringify({ display, timestamp: 1, workspace: this.dir, conversationId: this.sid, ...more })}\n`);
+  }
+
+  // Goes to another conversation. This one works on behind it.
+  clear() { this.history("/clear", { type: "slash_command" }); }
 
   write(entry, at = this.step) {
     if (at === this.step) this.step++;
@@ -72,6 +80,7 @@ export class Agy {
 
   // What was typed. A report that is waiting goes in together with it, and only after the first hook.
   type(text) {
+    this.history(text, text.startsWith("/") ? { type: "slash_command" } : {});
     this.after = [...this.news.splice(0), typed(text)];
     if (this.after.length === 1) { this.write(this.after[0]); this.after = null; }
     return this.run();
@@ -150,7 +159,9 @@ export class Agy {
     if (!a || turn.over) return this.write(canceled(), at);
     if (a.decision === "deny") return this.write(failed(`tool call denied by pre-tool hook: ${a.reason}`), at);
     Object.assign(c.args, a.overwrite);
-    if (a.decision === "auto_approve" ? c.rule : !c.free && !NO_PROMPT.test(c.name)) {
+    // unasked: what a mode such as accept-edits does with this. honest: whether a hook can make it ask, which it can't in always-proceed.
+    const own = !this.unasked && !c.free && !NO_PROMPT.test(c.name);
+    if (a.decision === "auto_approve" ? c.rule : a.decision === "force_ask" ? this.honest : own) {
       const how = await new Promise((resolve) => { this.prompts.push({ call: c, resolve }); });
       if (how !== "yes") {
         this.write(how === "no" ? refused(c.args.CommandLine) : canceled(), at);
