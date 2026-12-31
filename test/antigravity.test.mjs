@@ -9,7 +9,7 @@ import path from "node:path";
 import test from "node:test";
 import { atATerminal } from "../adapters/antigravity/main.mjs";
 import { Log, notes, prompt, typed } from "../adapters/antigravity/records.mjs";
-import { Session, forThePhone } from "../adapters/antigravity/session.mjs";
+import { NOBODY, Session, asks, forThePhone, unasked } from "../adapters/antigravity/session.mjs";
 import { letIn, yoursNow } from "../lib/cloud/words.mjs";
 import { P } from "../lib/paths.mjs";
 import { told as behind } from "../lib/pictures.mjs";
@@ -42,7 +42,7 @@ function antigravity(daemon = d, pid = process.pid) {
       const command = typed(event), step = { event, over: false, answer(a) { if (!step.over) { step.over = true; resolve(a); } } };
       steps.set(event, step);
       if (typeof command === "string") Object.assign(event, { command, agy: pid });
-      if (typeof command === "string" && (!it.s || it.s.done)) sessions.push(it.s = new Session(sid, { line: { sock: daemon.sock, start: async () => {} }, times: TIMES, terminal: async () => tty }));
+      if (typeof command === "string" && (!it.s || it.s.done)) sessions.push(it.s = new Session(sid, { line: { sock: daemon.sock, start: async () => {} }, times: TIMES, terminal: async () => tty, instead: ({ toolCall }) => (toolCall.name === "ask_question" ? {} : it.agy.honest ? { decision: "force_ask" } : { decision: "deny", reason: NOBODY }) }));
       if (!it.s || it.s.done) return step.answer({});
       it.s.take(step);
     }),
@@ -613,6 +613,71 @@ test("left to the computer, or not answered in time: agy asks there, and the pho
   assert.equal(s.away, false);
 });
 
+// What becomes of a prompt on the phone. agy is in a mode in which it doesn't ask by itself.
+const ENDS = {
+  "turned off": ({ p }) => p.post("off"),
+  "time is up": ({ s }) => s.answer([...s.asks.keys()][0], { how: "none" }),
+  "slash-rc is gone": ({ s }) => s.back(),
+  "a key": ({ press }) => press(),
+};
+for (const [what, end] of Object.entries(ENDS)) test(`nobody has allowed it on the phone, and it isn't done: ${what}`, async () => {
+  const it = await shared(), { agy, p, card, closed } = it;
+  agy.unasked = true;
+  agy.model.push({ calls: [RUN("npm run asks")] }, "Fine.");
+  await p.send("Go on");
+  const a = await card();
+  await end(it);
+  const own = await until(() => agy.prompts.shift(), "agy to ask");
+  assert.equal(agy.model.length, 1, "nothing has run");
+  own.resolve("yes");
+  if (what !== "turned off") assert.equal(await closed(a), "allowed-computer");
+
+  // In always-proceed no hook can make it ask.
+  const other = await shared(), wrote = () => fs.readFileSync(other.agy.file, "utf8");
+  Object.assign(other.agy, { unasked: true, honest: false });
+  other.agy.model.push({ calls: [RUN("npm run refused"), RUN("npm run refused too")] }, "Fine.");
+  await other.p.send("Go on");
+  const b = await other.card();
+  await end(other);
+  await until(() => wrote().includes(`tool call denied by pre-tool hook: ${NOBODY}`), "the refusal");
+  if (what !== "turned off") {
+    assert.equal(await other.closed(b), "computer");
+    await other.idle();
+    assert.equal(other.agy.model.length, 1, "the turn has ended");
+  }
+  assert.doesNotMatch(wrote(), /fine/);
+  assert.notEqual(other.p.view.recs.get(b.id)?.how, "allowed-computer");
+});
+
+test("whether agy asks when a hook tells it to: only if that is certain", async () => {
+  const root = path.join(tempDir(), "antigravity-cli"), at = path.join(root, "brain", "x", "transcript.jsonl"), settings = (text) => fs.writeFileSync(path.join(root, "settings.json"), text);
+  fs.mkdirSync(root);
+  // agy, started some seconds after its settings were written.
+  const is = async (text, flags = []) => {
+    if (text !== null) settings(text);
+    await sleep(2100);
+    const agy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", ...flags], { stdio: "ignore" });
+    await new Promise((resolve) => { agy.once("spawn", resolve); });
+    const answer = () => asks(agy.pid, at);
+    return { first: answer(), answer, end: () => agy.kill() };
+  };
+  for (const [text, first, flags] of [[null, false], ["{}", true], ['{"toolPermission":"strict"}', true], ['{"toolPermission":"always-proceed"}', false], ['{"toolPermission":"something new"}', false], ["{", false], ["{}", false, ["--dangerously-skip-permissions"]], ["{}", false, ["--settings", "{}"]]]) {
+    const agy = await is(text, flags);
+    try { assert.equal(agy.first, first, `${text} ${flags}`); } finally { agy.end(); }
+  }
+  // It doesn't read them again. So what they say later may be about another agy.
+  const agy = await is('{"toolPermission":"request-review"}');
+  try {
+    assert.equal(agy.first, true);
+    settings('{"toolPermission":"request-review"}');
+    assert.equal(agy.answer(), false, "written since");
+    fs.utimesSync(path.join(root, "settings.json"), 1, 1);
+    assert.equal(agy.answer(), false, "and an older file in its place");
+  } finally { agy.end(); }
+  assert.equal(asks(0, at), false, "no process to look at");
+  assert.deepEqual(unasked({ transcriptPath: at, toolCall: { name: "ask_question" } }, process.pid), {}, "that is asked in any case");
+});
+
 test("a No at the computer is for one prompt, and the others of that turn fell with it", async () => {
   const { agy, p, card, closed, idle, shows, state } = await shared();
   const helper = subagent(agy, 905);
@@ -621,7 +686,7 @@ test("a No at the computer is for one prompt, and the others of that turn fell w
   const main = [await card(), await card(), await card()], asks = helper("PreToolUse", { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "h1" } }), all = [...main, await card()];
   const of = (agent, command) => all.find((a) => (a.agent || "") === agent && a.input.CommandLine === command);
   for (const a of [of("Tester", "npm test"), of("", "npm test"), of("", "npm run lint")]) await p.answer(a, { decision: "leave" });
-  assert.deepEqual(await asks, {});
+  assert.equal((await asks).decision, "force_ask");
   (await until(() => agy.prompts.find((x) => x.call.args.CommandLine === "npm run lint"), "agy's own prompt")).resolve("no");
   assert.deepEqual([await closed(of("", "npm run lint")), await closed(of("", "npm test")), await closed(of("", "npm run build"))], ["denied-computer", "stopped", "stopped"]);
   await shows("turn: interrupted, its subagents go on");
@@ -666,7 +731,7 @@ test("Esc takes the session back: prompts open at the computer again, and the ph
   const helper = subagent(agy, 910), step = { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "h1" } }, asks = helper("PreToolUse", step), its = await card();
   agy.esc();
   await shows(BACK);
-  assert.deepEqual([await asks, p.view.recs.get(its.id).how, state()], [{}, "expired", "computer"], "Esc ends nothing of a subagent's, and agy asks for it there");
+  assert.deepEqual([(await asks).decision, p.view.recs.get(its.id).how, state()], ["force_ask", "expired", "computer"], "Esc ends nothing of a subagent's, and agy asks for it there");
   await helper("PostToolUse", { ...step, error: "", result: "fine" });
   assert.equal(await closed(its), "allowed-computer");
   await helper("Stop");
@@ -842,9 +907,14 @@ test("two subagents that ask for the same thing at once: each gets its own answe
   const said = [wants(one), wants(two)], cards = [await card(), await card()], of = (agent) => cards.find((c) => c.agent === agent);
   await p.answer(of("Two"), { decision: "deny" });
   await p.answer(of("One"), { decision: "leave" });
-  assert.deepEqual((await Promise.all(said)).map((a) => a.decision), [undefined, "deny"]);
+  assert.deepEqual((await Promise.all(said)).map((a) => a.decision), ["force_ask", "deny"]);
   await one("PostToolUse", { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "call_1" }, result: "fine", error: "" }); // allowed at the computer
   assert.deepEqual([await closed(of("One")), await closed(of("Two"))], ["allowed-computer", "denied"]);
+  const again = wants(one), its = await card();
+  await p.answer(its, { decision: "leave" });
+  await again;
+  await one("PostToolUse", { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "call_1" }, result: "", error: "it didn't come to that" });
+  assert.equal(await closed(its), "computer", "nobody can say that it was allowed");
   for (const helper of [one, two]) { await helper("PostInvocation"); await helper("Stop"); }
   await idle();
 });
@@ -862,7 +932,7 @@ test("a subagent that ends at the computer, by a No there or in agy's own list: 
   for (const [k, entry, how] of [[906, agyWrites.refused("npm test"), "denied-computer"], [907, agyWrites.canceled(), "computer"]]) {
     const { wants, write } = await have(k), asks = wants(), a = await card();
     await p.answer(a, { decision: "leave" });
-    assert.deepEqual(await asks, {});
+    assert.equal((await asks).decision, "force_ask");
     await sleep(3 * TIMES.look);
     assert.equal(state(), "computer", "it is still open there");
     write(2, entry);
@@ -1175,10 +1245,11 @@ test("off from a phone, and the end of agy: nothing waits any longer", async () 
 // agy as `slash-rc install` finds it, and what `ps` says about processes. This test is agy, and has a terminal only if `ps` says so.
 function computer() {
   const home = tempDir(), bin = path.join(home, "bin"), state = path.join(home, ".slash-rc"), table = path.join(home, "processes");
-  const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, SLASH_RC_HOME: state, LANG: "en_US.UTF-8" };
+  const others = process.env.PATH.split(path.delimiter).filter((dir) => !fs.existsSync(path.join(dir, "agy"))); // whether this computer has one is no matter
+  const env = { PATH: [bin, ...others].join(path.delimiter), HOME: home, SLASH_RC_HOME: state, LANG: "en_US.UTF-8" };
   const script = (name, text) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
   fs.mkdirSync(bin);
-  script("ps", `case "$*" in *-A*) cat '${table}';; *) exec /bin/ps "$@";; esac`);
+  script("ps", `case "$*" in *-A*) cat '${table}';; *etime*) echo "00:00 agy";; *) exec /bin/ps "$@";; esac`);
   return {
     home, state, env, script, table, config: path.join(home, ".gemini", "config"),
     cli: (...args) => { const r = spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env }); return { status: r.status, said: r.stdout + r.stderr }; },
@@ -1244,6 +1315,7 @@ async function installed(t, command = (of) => of, { vars = {}, pairFrom = ["127.
     }),
     drop: (event) => process.kill(-running.get(event).pid, "SIGKILL"),
   });
+  fs.writeFileSync(path.join(work, "antigravity-cli", "settings.json"), "{}");
   const terminal = (tty) => fs.writeFileSync(table, `${process.pid} 1 ${tty} agy\n`);
   terminal("ttys001");
   const beside = () => JSON.parse(fs.readFileSync(path.join(state, "on", `${sid}.json`), "utf8")).pid; // the process that follows the session
@@ -1281,6 +1353,69 @@ test("a process beside agy that hangs: agy goes on without it, and what is typed
   assert.match(agy.screen[3], /Remote control is off for this session\./);
   await over(second);
   await until(() => !p.sessions.has(sid), "the session to be off");
+});
+
+test("the end of the sharing or of slash-rc itself, while the phone is asked: that is no yes either, and it holds until a person writes the next prompt", async (t) => {
+  const { agy, sid, state, own, beside } = await installed(t), wrote = () => fs.readFileSync(agy.file, "utf8"), refused = () => fs.existsSync(path.join(state, "refused", `${sid}.json`));
+  const helper = subagent(agy, 950), step = (command, id) => ({ stepIdx: 2, toolCall: { ...RUN(command), id } });
+  let p, helps;
+  const share = async () => {
+    const before = agy.screen.length;
+    agy.type("/slash-rc");
+    await until(() => agy.screen.length > before && agy.waiting.size, "the card, and agy to wait", 20e3);
+    p ||= await own.phone();
+    await until(() => p.sessions.has(sid), "the session");
+    await p.open(sid);
+  };
+  const asked = async (n) => { await until(() => p.asks().length === n, "the prompts"); await sleep(100); };
+
+  // agy can ask: it does.
+  await sleep(1100); // its settings are older than itself
+  agy.unasked = true;
+  await share();
+  agy.model.push({ calls: [RUN("npm run one")] }, "Fine.");
+  await p.send("Go on");
+  await asked(1);
+  process.kill(beside(), "SIGKILL");
+  (await until(() => agy.prompts.shift(), "agy to ask")).resolve("yes");
+  await until(() => !agy.loop, "the end of the turn");
+  assert.equal(refused(), false);
+
+  // It can't, and the model tries again.
+  fs.writeFileSync(path.join(agy.dir, "antigravity-cli", "settings.json"), '{ "toolPermission": "always-proceed" }');
+  agy.honest = false;
+  const ends = {
+    "the process beside agy is killed": () => process.kill(beside(), "SIGKILL"),
+    "turned off from the phone": () => p.post("off"),
+    "the hook is killed": () => { // nothing says any more what it waited for
+      const [line] = spawnSync("/bin/ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes(`adapter antigravity hook ${process.pid}`) && !l.includes("/bin/sh"));
+      process.kill(Number.parseInt(line, 10), "SIGKILL");
+    },
+    "a subagent was asked for it": () => process.kill(beside(), "SIGKILL"),
+  };
+  for (const [what, end] of Object.entries(ends)) {
+    const sub = what.startsWith("a subagent"), from = wrote().length, now = () => wrote().slice(from), over = gate();
+    await share();
+    agy.model = [{ calls: [sub ? { ...RUN("true"), name: "manage_task", out: "went on", free: true, until: over.until } : RUN("npm run one")] }, { calls: [RUN("npm run one"), { name: "list_dir", args: { DirectoryPath: agy.dir }, out: "a list", free: true }] }, "Fine."];
+    await p.send("Go on");
+    if (sub) helps = helper("PreToolUse", step("npm run one", "h1"));
+    await asked(1);
+    await end();
+    if (sub) assert.equal((await helps).decision, "deny");
+    over.open();
+    await until(() => !agy.loop, "the end of the turn");
+    assert.ok(refused(), what);
+    assert.doesNotMatch(now(), /"content":"[^"]*fine/, `${what}: nothing has run`);
+    assert.match(now(), /a list/, `${what}: what nobody is ever asked about goes on`);
+    assert.equal((await helper("PreToolUse", step("npm run one", "h2"))).decision, "deny", `${what}: nor by a subagent`);
+    agy.esc();
+    await sleep(1100); // agy writes down when to the second
+    agy.model = [{ calls: [RUN("npm run mine")] }, "Fine."];
+    if (what === "the hook is killed") continue; // it is still shared
+    await agy.type("Do it");
+    assert.match(now(), /"content":"[^"]*fine/, `${what}: the person's own next prompt`);
+    assert.equal(refused(), false);
+  }
 });
 
 test("the process beside agy knows where the session is: in a workspace in the cloud nothing is shared, and there's no code", async (t) => {

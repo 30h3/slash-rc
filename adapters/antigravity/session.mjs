@@ -11,6 +11,8 @@
 // That is what "the phone has the session" means here (`away`). Esc in the terminal ends whatever waits, and that is all this hears of
 // it. The computer has the session then: prompts open there, agy goes back to its prompt, and the phone follows. Any other key only
 // brings a prompt there that the phone has.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { Share } from "../../lib/harness/client.mjs";
 import { read } from "../../lib/harness/typed.mjs";
@@ -23,7 +25,7 @@ import { Log, PLAIN, answered, notes, pathOf, prompt, refused } from "./records.
 
 const HARNESS = { id: "antigravity", app: "Antigravity", who: "Antigravity", command: "/slash-rc" };
 
-const ON = {}; // agy goes on as if slash-rc weren't there, with its own prompt if it has one
+const ON = {}; // agy goes on as if slash-rc weren't there, with its own prompt if it has one. Never for a call that the phone was asked about: see unasked
 const ENOUGH = { injectSteps: [{ errorMessage: { userMessage: `${PLAIN}Stopped from your phone.` } }], terminationBehavior: "terminate" };
 const ALLOWED = { decision: "auto_approve" }, DENIED = { decision: "deny", reason: "The user denied this." }, STOPPED = { decision: "deny", reason: "The user stopped this from their phone." };
 
@@ -48,13 +50,38 @@ export function forThePhone(text, lines) {
   return read(text).what !== "status" && /^(Remote control is (already )?on|Scan this|Paired:)/.test(lines[0]) && !lines.some((l) => l.includes("/slash-rc confirm "));
 }
 
+// Whether agy asks when a hook tells it to. It does in every mode but `always-proceed`, which it has from how it was started, or from its
+// settings. It reads those when it starts. So a file that has changed since then says nothing about this agy, and what can't be told counts as no.
+export function asks(agy, transcriptPath) {
+  try {
+    const now = Date.now(), said = execFileSync("ps", ["-ww", "-o", "etime=", "-o", "args=", "-p", String(agy)], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
+    const [, days = 0, hours = 0, minutes, seconds, args] = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.*)/s.exec(said);
+    if (/(^|\s)--?(dangerously-skip-permissions|settings|remote-agent)\b/.test(args)) return false;
+    const began = now - 1000 * (((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds) + 1); // no later than it did
+    const file = path.join(String(transcriptPath).split(`${path.sep}brain${path.sep}`)[0], "settings.json"), { toolPermission = "" } = JSON.parse(fs.readFileSync(file, "utf8"));
+    if ([fs.statSync(file), fs.lstatSync(file)].some((s) => Math.max(s.mtimeMs, s.ctimeMs) >= began)) return false;
+    return ["", "request-review", "proceed-in-sandbox", "strict"].includes(toolPermission);
+  } catch {
+    return false;
+  }
+}
+
+// The answer to agy when the phone was asked and nobody has allowed it there. An empty one would leave the call to agy, which does much without
+// asking in `accept-edits`, `auto` and `always-proceed`. A question is asked in any case, and agy would first ask whether it may.
+export const NOBODY = "The user's phone was asked about this, and nobody allowed it.";
+export function unasked({ transcriptPath, toolCall }, agy) {
+  if (toolCall.name === "ask_question") return ON;
+  if (asks(agy, transcriptPath)) return { decision: "force_ask", reason: "Your phone was asked about this, and nobody has answered there." };
+  return { decision: "deny", reason: `${NOBODY} Antigravity can't ask in the terminal, because its tool permission is always-proceed or can't be told. So this wasn't done, and nothing like it is until the user writes the next prompt. Tell them.` };
+}
+
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 
 export class Session {
-  // over(): there is nothing left to follow. For tests: `line`, another socket for Share, `times`, and what says which terminal agy is in.
-  constructor(sid, { over = () => {}, line, times, terminal = terminalOf } = {}) {
+  // over(): there is nothing left to follow. For tests: `line`, another socket for Share, `times`, what says which terminal agy is in, and `unasked`.
+  constructor(sid, { over = () => {}, line, times, terminal = terminalOf, instead = unasked } = {}) {
     Object.assign(this, {
-      sid, over, line, times: { ...TIMES, ...times }, terminal, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
+      sid, over, line, times: { ...TIMES, ...times }, terminal, instead, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
       away: false, held: null, looks: {}, // whether the phone has the session, the hook that waits at the end of a turn, and see `lasts`
       busy: false, since: 0, resting: "", rested: 0, quiet: null, // a turn as a phone sees it; and how agy's loop ended ("" while it runs), and when
       stopping: "", // a Stop or a Deny from the phone that hasn't ended the turn yet: "now" if nothing comes before its end, else "next"
@@ -268,6 +295,7 @@ export class Session {
     const id = `${e.stepIdx}.${++this.asked}`, { key, also, at, unseen } = asks;
     const ask = { id, hook, key, also, at, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: lastKey(this.tty), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
     this.asks.set(id, ask);
+    hook.asked?.();
     this.offer(ask);
   }
 
@@ -311,11 +339,17 @@ export class Session {
     return asks.length > 0;
   }
 
-  // agy asks at the computer instead.
+  // agy asks at the computer instead. If it can't, the call is refused, and the turn ends as after a Deny: the model could try it once more.
   leave(ask) {
     ask.left = true;
-    if (!ask.hook.over) this.share.settled(ask.id, "expired");
-    ask.hook.answer(ON);
+    if (ask.hook.over) return;
+    const answer = this.instead(ask.hook.event, this.agy), denied = answer.decision === "deny";
+    ask.hook.answer(answer);
+    this.share.settled(ask.id, denied ? "computer" : "expired", denied ? ask.call : undefined);
+    if (!denied) return;
+    this.asks.delete(ask.id);
+    this.log.note("Your phone was asked, and nobody allowed it. Antigravity can't ask at the computer: its tool permission is always-proceed there, or it can't be told. So it wasn't done.");
+    this.no(ask);
   }
 
   // Its terminal shows no prompt while a phone has it. But whoever is there comes first: once a key was pressed, it opens there. Not
@@ -337,7 +371,7 @@ export class Session {
 
   returned({ conversationId, stepIdx, toolCall: { id, name, args = {} }, result, error }) {
     this.forget((call, at) => at === `${conversationId} ${id}`);
-    this.closed((e) => e.conversationId === conversationId && e.toolCall.id === id, name === "ask_question" ? "answered-computer" : "allowed-computer");
+    this.closed((e) => e.conversationId === conversationId && e.toolCall.id === id, name === "ask_question" ? "answered-computer" : error ? "computer" : "allowed-computer");
     if (name === "invoke_subagent") [...String(result).matchAll(/"conversationId": *"([\w-]+)"/g)].forEach(([, child], i) => {
       this.known.set(child, { name: String((args.Subagents?.[i] || args).Role || "subagent"), by: conversationId }); // one by one, or a list of them
       this.helpers.add(child);

@@ -45,13 +45,14 @@ export const NO_PROMPT = /^(ask_question|invoke_subagent|manage_subagents|schedu
 export class Agy {
   // hooks: { run(event), drop(event) }: run one and give back what it answers, or end it as Esc does.
   constructor(dir, sid, hooks) {
-    Object.assign(this, { dir, sid, hooks, model: [], step: 0, ids: 0, words: "", waiting: new Set(), prompts: [], news: [], loop: null, screen: [], after: null, behind: new Set() });
+    Object.assign(this, { dir, sid, hooks, model: [], step: 0, ids: 0, words: "", waiting: new Set(), prompts: [], unasked: false, honest: true, news: [], loop: null, screen: [], after: null, behind: new Set() });
     this.file = path.join(dir, "antigravity-cli", "brain", sid, ".system_generated", "logs", "transcript_full.jsonl");
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(this.file, "");
   }
 
   write(entry, at = this.step) {
+    entry.created_at = `${new Date().toISOString().slice(0, 19)}Z`;
     if (at === this.step) this.step++;
     if (entry.type === "USER_INPUT") this.words = /<USER_REQUEST>\n([\s\S]*)\n<\/USER_REQUEST>/.exec(entry.content)[1];
     fs.appendFileSync(this.file, `${JSON.stringify({ step_index: at, ...entry })}\n`);
@@ -150,7 +151,9 @@ export class Agy {
     if (!a || turn.over) return this.write(canceled(), at);
     if (a.decision === "deny") return this.write(failed(`tool call denied by pre-tool hook: ${a.reason}`), at);
     Object.assign(c.args, a.overwrite);
-    if (a.decision === "auto_approve" ? c.rule : !c.free && !NO_PROMPT.test(c.name)) {
+    // unasked: what a mode such as accept-edits does with this. honest: whether a hook can make it ask, which it can't in always-proceed.
+    const own = !this.unasked && !c.free && !NO_PROMPT.test(c.name);
+    if (a.decision === "auto_approve" ? c.rule : a.decision === "force_ask" ? this.honest : own) {
       const how = await new Promise((resolve) => { this.prompts.push({ call: c, resolve }); });
       if (how !== "yes") {
         this.write(how === "no" ? refused(c.args.CommandLine) : canceled(), at);

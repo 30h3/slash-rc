@@ -3,7 +3,7 @@
 //
 // A hook lives for one step, and a session has to be followed for longer. So a person's /slash-rc starts a process beside agy,
 // `… follow <conversation>`, which has the line to the daemon (session.mjs), and the hooks ask that one. If it isn't there, they answer
-// {}, and agy goes on as if slash-rc weren't installed.
+// {}, and agy goes on as if slash-rc weren't installed. Only a call that the phone was asked about doesn't go on like that (`unasked`).
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -13,11 +13,12 @@ import { forCompanion } from "../../lib/local.mjs";
 import { P, ensureHome, safeId } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { outdated } from "../../lib/proof.mjs";
-import { PLAIN, typed } from "./records.mjs";
-import { Session } from "./session.mjs";
+import { PLAIN, prompt, typed, writtenSince } from "./records.mjs";
+import { NOBODY, Session, unasked } from "./session.mjs";
 
 const START_MS = 10e3; // how long the process beside agy can take to be there
 const SILENT = 4; // how many signs of life in a row can be missing until it counts as hanging
+const ASKED = "?"; // what it says to a hook before the phone is asked
 let signMs = 5e3; // how often it gives one to each hook that waits
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -43,8 +44,8 @@ export function atATerminal(agy, table) {
   return true;
 }
 
-// What the process beside agy answers: null if there is none, {} if it went away without an answer. One that hangs would hold agy up for
-// good. So it is ended, and counts as none.
+// What the process beside agy answers: null if there is none, {} if it went away without an answer, ASKED if the phone was asked before that.
+// One that hangs would hold agy up for good. So it is ended, and counts as none.
 function ask(event) {
   const sid = event.rootConversationId || event.conversationId;
   return new Promise((resolve, reject) => {
@@ -60,8 +61,9 @@ function ask(event) {
     socket.on("error", () => {});
     socket.on("close", async () => {
       clearInterval(timer);
-      if (silent >= SILENT) return resolve(await end(sid));
-      try { resolve(JSON.parse(text)); } catch { resolve(there ? {} : null); }
+      const lines = text.split("\n"), asked = lines.includes(ASKED) && ASKED;
+      if (silent >= SILENT) return resolve((await end(sid)) || asked || null);
+      try { resolve(JSON.parse(lines.at(-1))); } catch { resolve(asked || (there ? {} : null)); }
     });
   });
 }
@@ -82,13 +84,32 @@ function start(sid) {
   spawn(process.execPath, [process.argv[1], "adapter", "antigravity", "follow", sid, String(signMs)], { detached: true, cwd: P.home, stdio: "ignore", env: forCompanion() }).unref();
 }
 
+// A call was refused because nobody had allowed it, and agy can't ask. The model could try it again, itself or by a subagent, when the process
+// beside agy is gone or takes no part any more. So a file says it, for hook.sh as well, and until a person writes the next prompt nothing is
+// done that the phone would be asked about, except what it allows.
+function refused(event, said) {
+  const { conversationId: id, rootConversationId: root = id, hookEventName, toolCall, transcriptPath } = event, file = path.join(P.home, "refused", `${safeId(root)}.json`);
+  if (said?.reason?.startsWith(NOBODY)) {
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ""); } catch { /* this one is refused all the same */ }
+    return said;
+  }
+  const at = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+  if (!at) return said;
+  if (said?.injectSteps?.some((s) => s.userMessage) || writtenSince(String(transcriptPath).replace(id, root), at)) fs.rmSync(file, { force: true });
+  else if (hookEventName === "PreToolUse" && toolCall.name !== "ask_question" && !["deny", "auto_approve"].includes(said?.decision) && prompt(toolCall, event)) return { decision: "deny", reason: `${NOBODY} Nothing like it is done until the user writes the next prompt. Tell them.` };
+  return said;
+}
+
 async function hook(agy) {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
   const event = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   let command = typed(event);
   for (let i = 0; i < 10 && command === undefined; i++) { await sleep(100); command = typed(event); }
-  if (typeof command !== "string") return ask(event);
+  if (typeof command !== "string") {
+    const said = await ask(event);
+    return refused(event, said === ASKED ? unasked(event, agy) : said);
+  }
   const why = await notAPerson(agy);
   if (why) return toPerson(why);
   const line = () => ask({ ...event, command, agy }).catch((e) => toPerson(e.message));
@@ -103,7 +124,7 @@ function follow(sid) {
   const session = new Session(sid, { over: () => { fs.rmSync(file, { force: true }); setTimeout(() => process.exit(), 200); } });
   const server = net.createServer((socket) => {
     let text = "";
-    const step = { event: null, over: false, answer(a) { if (!step.over) { step.over = true; socket.end(JSON.stringify(a)); } } };
+    const step = { event: null, over: false, asked() { socket.write(`${ASKED}\n`); }, answer(a) { if (!step.over) { step.over = true; socket.end(JSON.stringify(a)); } } };
     const signs = setInterval(() => { if (!step.over) socket.write("\n"); }, signMs);
     socket.setEncoding("utf8");
     socket.on("error", () => {});
