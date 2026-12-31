@@ -828,3 +828,18 @@ test("what is news: whoever comes or goes, a chat's connection, and where a sess
   await news("a chat app that was removed", () => chats.forget("slack"));
   await news("one that was set up", () => chats.setUp("slack", KEYS));
 });
+
+test("the phones that manage hear who was let in, whoever did it, also when they come later; nobody else does, and not about themselves", async (t) => {
+  const c = await start(t), { core } = c, on = (who) => c.heard(who, "letin").map((x) => [x.kind, x.name]), first = (who) => c.heard(who, "hello")[0].letin?.map((x) => [x.kind, x.name]);
+  c.share("atlas", "cloud");
+  core.entered("guest", { id: "g1", user: "bob" });
+  const { number } = (await c.ask("older", "POST", "/api/own")).body;
+  assert.equal(core.numbers.confirm(number).ok, true);
+  const bob = ["guest", "bob"], zoe = ["own", "Zoe's phone"];
+  assert.deepEqual([on("tablet"), on("older"), on("plain"), on("page")], [[bob, zoe], [], [], []]);
+  for (const who of ["laptop", "older", "page"]) c.open(who);
+  assert.deepEqual([first("laptop"), first("older"), first("page")], [[bob, zoe], [bob], undefined]);
+  assert.doesNotMatch(JSON.stringify(c.heard("laptop", "hello")[0].letin), /g1/);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 25 * 3600e3 });
+  assert.deepEqual(core.lately(), []);
+});

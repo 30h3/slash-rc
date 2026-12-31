@@ -15,6 +15,8 @@ Cloud](docs/cloud/threat-model.md#known-limits). There has been no independent s
 
 Another plugin in the same tool is one of those limits. From Claude Code 2.1.287 on, plugins can run commands, and `/slash-rc` refuses
 all that a person didn't type. But a plugin runs with everything that you may do on this computer. One that means harm can start
-programs, write into slash-rc's folder, and change what stands after `/slash-rc` in a line that you typed. Install only plugins you trust.
+programs, write into slash-rc's folder, and change what stands after `/slash-rc` in a line that you typed. Claude itself can write such a
+plugin, called a mod, if you turn those on. Install only plugins you trust, and turn on only mods you want. The phones that manage your
+computer hear who was let in, whoever did it.
 
 Only the latest version gets fixes.

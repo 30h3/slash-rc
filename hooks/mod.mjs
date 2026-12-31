@@ -12,7 +12,83 @@ const PERSON = new Set(["composer", "sdk", "bridge"]);
 const OURS = /(?:^|:)slash-rc$/i;
 const NO = { text: "Only you can run /slash-rc, by typing it. Another plugin, or something on a schedule, tried to, and nothing was done.", isTextDisplayOnly: true };
 
+
+// And the way for an order from a phone: another model, or one of the session's commands (lib/orders.mjs). Nothing of this runs before somebody has typed
+// /slash-rc here, but for one look, when the session starts, whether it is shared already. While it is, one request waits at slash-rc's daemon, on the socket
+// that only this user can open, and is asked again every 25 seconds.
+const PAUSE_MS = 1000, LONGEST_MS = 30e3; // between two requests that didn't get there
+let wake = () => {};
+const nap = (ms) => new Promise((r) => { wake = r; setTimeout(r, ms); });
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const mid = hex(crypto.getRandomValues(new Uint8Array(8)));
+let asking = false;
+
+const homeOf = async ($) => (await $.env.get("SLASH_RC_HOME")) || `${await $.env.get("HOME")}/.slash-rc`;
+const isShared = async ($, home) => $.fs.exists(`${home}/on/${(await $.session.id()).replace(/[^A-Za-z0-9_-]/g, "")}.json`);
+
+// With a proof that this can write in slash-rc's folder, which a command of the model's in a sandbox can't (lib/proof.mjs).
+async function ask($, home, body) {
+  const proof = hex(crypto.getRandomValues(new Uint8Array(32)));
+  await $.fs.write(`${home}/proof/${hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof)))}`, "");
+  const r = await $.http.fetch("http://slash-rc/local/mod", {
+    method: "POST", socketPath: `${home}/rcd.sock`, timeoutMs: 40e3, headers: { "content-type": "application/json", "x-proof": proof },
+    body: JSON.stringify({ sid: await $.session.id(), mid, ...body }),
+  });
+  if (!r.ok) throw new Error(`${r.status}`);
+  return JSON.parse(r.text);
+}
+
+// idle, busy, or waiting for somebody at the computer. "" if this version doesn't tell (2.1.296 doesn't): then no command runs from here, for it could run late.
+const stateOf = async ($) => { try { return (await $.session.info()).state?.status || ""; } catch { return ""; } };
+
+const menuOf = async ($) => ({
+  model: await $.session.model(), models: (await $.config.list()).find((r) => r.key === "model" && !r.isLocked)?.options || [],
+  commands: (await stateOf($)) ? (await $.command.list()).map(({ name, description, source, plugin }) => ({ name, description: String(description || "").slice(0, 300), source, plugin })) : null,
+});
+
+// Only what the session has itself, by its name, with nothing behind it. And only now: a command that has to wait would run whenever Claude is ready, also hours
+// later when somebody closes a dialog.
+async function carryOut($, { do: what, name, until }) {
+  if (Date.now() > until) return { code: "busy" };
+  if (what === "model") {
+    const { value, deny } = await $.config.set({ key: "model", value: name });
+    return deny ? { error: deny } : { ok: true, value: String(value), model: await $.session.model() };
+  }
+  if (what !== "command" || /slash-rc/i.test(name) || !(await $.command.list()).some((c) => c.name === name)) return { error: "There is no such command." };
+  if ((await stateOf($)) !== "idle") return { code: "busy" };
+  const { text, context } = await $.command.run({ command: name });
+  return { ok: true, text: text || (context || []).join("\n\n") };
+}
+
+async function listen($, wait = 0) {
+  if (asking) return wake(); // it has been waiting for a daemon that was away, and somebody has just typed /slash-rc
+  asking = true;
+  try {
+    const home = await homeOf($);
+    for (const end = Date.now() + wait; !(await isShared($, home)); await nap(500)) if (Date.now() >= end) return;
+    for (let said = "", pause = PAUSE_MS; await isShared($, home);) {
+      let order;
+      try {
+        const menu = await menuOf($), now = JSON.stringify(menu), answer = await ask($, home, now === said ? {} : { menu });
+        if (answer.off) throw 0; // it doesn't know this session (yet), and it is still written down as shared
+        if (answer.exit) return;
+        [said, pause, order] = [now, PAUSE_MS, answer.order];
+      } catch {
+        said = ""; // whoever comes back there doesn't know it
+        await nap(pause);
+        pause = Math.min(pause * 2, LONGEST_MS);
+      }
+      if (order) void carryOut($, order).catch((e) => ({ error: String(e?.message ?? e).slice(0, 500) })).then((did) => ask($, home, { did: { id: order.id, ...did } })).catch(() => {});
+    }
+  } catch { /* the session has ended, or slash-rc isn't there any more */ } finally { asking = false; }
+}
+
 export const register = (on) => {
-  on("command.run", ($, e, next) => (OURS.test(e.command) && !PERSON.has(e.origin?.kind) ? NO : next(e)))
-    .catch(($, e, next) => (next.called || !OURS.test(e.command) ? next(e) : NO));
+  on("command.run", ($, e, next) => {
+    if (!OURS.test(e.command)) return next(e);
+    if (!PERSON.has(e.origin?.kind)) return NO;
+    void listen($, 20e3); // it is shared in a moment, or it was only a question
+    return next(e);
+  }).catch(($, e, next) => (next.called || !OURS.test(e.command) ? next(e) : NO));
+  on("session.start", ($, e, next) => { void listen($); return next(e); });
 };

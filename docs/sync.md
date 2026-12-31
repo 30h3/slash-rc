@@ -252,6 +252,25 @@ has asked for a number hears it, too, when that has been typed or isn't good any
 `POST /api/sessions/<sid>/name` and `POST /api/computer`, both `{ name }`, from a phone that may manage: 1 to 60 characters, and an empty one takes the name away again. A renamed session has `name` and
 `called`, the tool's own title, beside `title`. The event `computer` tells every phone. No name leaves the computer other than sealed for a phone. `slash-rc name` does the same at the computer.
 
+## Orders
+
+A phone that may manage can switch a session's model and run its commands. That is there for Claude Code, by way of slash-rc's mod, `hooks/mod.mjs`, which runs inside it from 2.1.287 on. Nothing is
+ever typed into the terminal for it. `orders` in a session's summary is `ok`, or says why it isn't possible: `tool` (another tool), `old` (an older Claude Code), `mods` (the mod isn't there), `soon`
+(the session was shared a moment ago).
+
+`GET /api/sessions/<sid>/menu` has what can be chosen: `{ ok: true, model, models, commands: [{ name, what, from, warn }], note }`, or `{ ok: false, code, error }`. The commands are those that the session
+itself has reported, without `/slash-rc` in any spelling, and of Claude Code's own only a few (`BUILT_IN` in `lib/orders.mjs`): most others open a dialog and wait for somebody at the computer. `warn`:
+it ends or empties something, so an app asks first. `note`: why there are no commands, if only the model can be switched.
+
+`POST /api/sessions/<sid>/order` is `{ id, epoch, do: "model" | "command", name }`. A command is run by its name alone, with nothing behind it. An `id` counts once. A command isn't taken while the session
+is busy, and an order that the session hasn't taken after 15 seconds is over. What became of it comes as the event `order`, `{ sid, order }`, to the phones that may manage, and with their `hello` for ten
+minutes: `state` is `waits`, `runs`, `done`, `failed`, `late` or `unknown`. `became` and `model` say what the model is now, and `ran` what the conversation shows of a command, if something stood behind
+its name: another plugin can change both, and then there is `other: true`.
+
+The mod asks for orders with a long request to the daemon's socket, with a [proof](../lib/proof.mjs), as long as the session is shared. In one that isn't, it looks once when the session starts, and is idle.
+
+The event `letin`, `{ kind, name, at }`, tells the phones that may manage who was let in, also by a line at the computer: `phone`, `own` (it manages from now on) or `guest`. `hello` has those of the last day.
+
 ## People who watch
 
 A session can be shared with somebody else, a guest: a person who is [connected](accounts.md#user-names-and-people) with the one whose computer it is, and whose phone was let in as a guest's

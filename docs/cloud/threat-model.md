@@ -293,6 +293,7 @@ The service knows that you two are connected. It can't let anybody in by that: f
 - **A suggestion does nothing until you send it.** You see who it is from and all of it; characters that nobody can see are marked, and taken out. Sent on under their name, the tool's model
   is told whose words these are, that you have read them, and that such a person can't allow anything. That stands in front of the words themselves, so every tool gets it, not only Claude. Whether a model keeps to it nobody can promise. Still, **what you send counts as yours**: a suggestion can talk the model into something as well as
   any text can, so read it like a command.
+- **A command that they suggest** runs only if it is one that your own phone could run, by its name alone. `/slash-rc` never does.
 - **Nobody can put another's name on a message.** The line that says whose words follow carries a code that only your computer can make, for this person and these words. A text that only looks
   like that line loses its square brackets on the way to the tool, and is shown as what it is.
 - **One guest doesn't learn of another.** What somebody else has suggested and you have sent on is by "somebody else" to them.
@@ -306,6 +307,19 @@ The service knows that you two are connected. It can't let anybody in by that: f
   goes for the number of names that one person can take.
 - **A crowd of accounts can fill the list of who asks you** before somebody whom you know has asked. The list says how many wait behind it. Type the name of
   whoever you expect, and you two are connected if they have asked.
+
+## Orders from a phone
+
+A phone of your own can switch the model of a Claude Code session and run its commands. Nobody else's can, and no guest's.
+
+- **It names one from a list**, of models and of the commands that the session has, and writes nothing that is run. What a command does is up to whoever wrote it: one of a project can start
+  programs, as when you type it. So this is worth as much as sending Claude a message, or more.
+- **`/slash-rc` is on no list.** The core leaves it out, the mod in Claude Code refuses it, and Claude Code says itself who runs a command. So no phone shares a session or lets somebody in by this.
+- **It happens once, and soon, or not at all.** A command isn't kept until Claude has finished, or until somebody has closed a dialog at the computer.
+- **Another plugin in Claude Code can change it on its way**: put something behind a command, choose another model, or answer in the command's place. The phone shows the model that was really set, and
+  what the conversation says was run. Of a command that another plugin answered itself Claude Code reports nothing, so there the phone only hears that it is done.
+- **A plugin can also change what stands after `/slash-rc` in a line that you typed**, and so let somebody in with it. That is no more than it could do anyway: it runs programs as you do. Claude itself can
+  write such a plugin, a mod, if you turn those on. What `/slash-rc` did stands in the terminal, and your own phones hear who got in, by name. A guest that a session is shared with shows on it.
 
 ## Chat apps are different too
 

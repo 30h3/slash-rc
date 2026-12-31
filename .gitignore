@@ -9,3 +9,7 @@ deploy/compose/.env
 deploy/compose/config/
 accounts/public/
 accounts/src/apple-*.svg
+
+# what Claude Code writes into the folder when it is started with --plugin-dir
+/tsconfig.json
+/.claude-plugin/types/

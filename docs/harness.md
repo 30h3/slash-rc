@@ -42,7 +42,8 @@ They are the same for every tool. A change that breaks one isn't merged.
   only with the rule it adds, in the tool's own words, and never writes to a settings file.
 - **A message goes in once.** If it isn't clear whether it did, don't try again: a person decides. There is one exception: a tool that
   takes each id only once, for good, also after it was started again. It can be sent the same message again, under the same id.
-- **It changes nothing else**: not the tool's sign-in, provider, model or permission settings.
+- **It changes nothing else**: not the tool's sign-in, provider, model or permission settings. The one exception is the model, when a person picks another on a
+  phone of their own. So far that is there for Claude Code only ([orders](sync.md#orders)).
 - **No secrets and no content in logs.**
 
 ## The connection

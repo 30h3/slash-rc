@@ -50,6 +50,7 @@ test("a guest's phone gets in by a code of its own kind, whatever it says it is,
   const hello = () => bob.events.findLast((x) => x.e === "hello").d;
   assert.deepEqual([hello().guest, hello().computer, hello().sessions, hello().device.name, bob.link.computer?.name], [true, "", [], "bob", bob.link.computer?.name]);
   assert.doesNotMatch(JSON.stringify(bob.events), /atlas|OLD/);
+  assert.deepEqual(tablet.events.filter((x) => x.e === "letin").map(({ d: x }) => [x.kind, x.name]), [["guest", "bob"]], "whose phone got in, the person's own phones hear at once");
   assert.deepEqual((await status()).devices.map((x) => x.name), ["Tablet"], "it isn't one of the phones here");
   for (const [method, route] of [["GET", "/api/devices"], ["GET", "/api/connections"], ["POST", "/api/guests"], ["POST", "/api/own"], ["POST", "/api/sessions/atlas/guests"], ["POST", "/api/sessions/atlas/send"]]) assert.equal(await said(asks(bob, method, route, { person: CY, user: "cyd" })), "403 guest", route);
 
