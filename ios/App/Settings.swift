@@ -13,7 +13,7 @@ struct Settings: View {
     let conversation = phone.conversation, session = conversation?.session
     Sheet(title: session == nil ? "Settings" : "This session") {
       if let conversation, session != nil, !conversation.isGuest { Choices(conversation: conversation) }
-      if let conversation, session != nil, conversation.isGuest { Leave(computer: conversation.computer) } else if let conversation, let session {
+      if let conversation, session != nil, conversation.isGuest { Watched(conversation: conversation) } else if let conversation, let session {
         let stopping = phone.connections(of: conversation.computer).stopping(session, on: conversation.computer)
         VStack(alignment: .leading, spacing: 12) {
           Text("Where it is open").style(Theme.body, bold: true).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
@@ -72,18 +72,22 @@ struct Settings: View {
 private struct Choices: View {
   let conversation: Conversation
   @Environment(\.show) private var show
+  @State private var isAsking = true
 
   var body: some View {
     let last = conversation.orders.last { $0.what == .model && $0.isUnderway }, model = conversation.menu?.model ?? ""
     if conversation.computer.takesNames {
       VStack(alignment: .leading, spacing: 0) {
         Rule()
-        Button { show(.rename) } label: { Listed(name: "Rename session") { Chevron() } }.buttonStyle(RowButton())
+        Button { show(.rename) } label: { Listed(name: "Rename session", says: conversation.session?.title) { Chevron() } }.buttonStyle(RowButton())
         if conversation.session?.orders == .ok {
-          Button { show(.model) } label: { Listed(name: model.isEmpty ? "Model" : "Model: \(SessionMenu.title(model))", says: last?.words) { Chevron() } }.buttonStyle(RowButton())
+          Button { show(.model) } label: { Listed(name: "Model", says: last?.words ?? (model.isEmpty ? isAsking ? "Asking…" : nil : SessionMenu.title(model))) { Chevron() } }.buttonStyle(RowButton())
         } else if let why = conversation.noOrders { Say(verbatim: why).padding(.top, 10) }
       }
-      .task { if conversation.session?.orders == .ok, conversation.menu == nil { await conversation.loadMenu() } }
+      .task {
+        if conversation.session?.orders == .ok { await conversation.loadMenu() }
+        isAsking = false
+      }
     }
   }
 }

@@ -131,7 +131,7 @@ test("/clear without a session that goes on: after a while the list, and what to
   await ada.do("run", { name: "clear", knows: true });
   const { order } = await w.s.first;
   await clears(w, order, { shares: false });
-  assert.deepEqual((await toast(ada, /was cleared/)).slice(0, 2), ["The conversation was cleared", "Type /slash-rc on your computer to go on here."]);
+  assert.deepEqual((await toast(ada, /was cleared/)).slice(0, 2), ["The conversation was cleared.", "Type /slash-rc on your computer to go on here."]);
   assert.equal(await ada.screen(), null);
   // And one that somebody typed at the computer ends as ever.
   await ada.open("atlas", w.on);
@@ -156,6 +156,29 @@ test("a suggestion that is only a command runs as the owner's own, and /clear as
   assert.equal(order.name, "clear");
   await clears(w, order);
   await ada.sees((x) => x.session === "fresh", "the phone to go along");
-  await toast(bob, /doesn’t share this session any more/);
+  await toast(bob, /^Not shared any more/);
   assert.deepEqual((await bob.do("own and shared")).shared, []);
+});
+
+test("a suggested command that didn't run is open again, is no news a second time, and a new tap is a new order", { skip }, async (t) => {
+  const w = await start(t, { friends: true }), { ada, bob } = w;
+  await w.comes();
+  await w.share("work");
+  await w.bobOpens("work");
+  await bob.do("send", { text: "/context" });
+  const one = await ada.sees((x) => x.suggestions[0], "the suggestion");
+  assert.equal(await ada.do("accept", { text: "/context" }), "done");
+  const { order } = await w.s.first;
+  await ada.sees((x) => !x.suggestions.length, "it to be gone");
+  const next = w.s.mod(), told = async () => (await ada.toasts()).filter((x) => /suggested something/.test(x[0])).length, before = await told();
+  await w.s.mod({ did: { id: order.id, ok: false, error: "A dialog is open at the computer." } });
+  await w.order("failed", "context");
+  assert.equal((await ada.sees((x) => x.suggestions[0], "it once more")).id, one.id);
+  await bob.sees((x) => x.suggestions[0]?.state === "open", "it to be open for bob, too");
+  assert.ok(await told() <= before, "it is no news");
+  assert.equal(await ada.do("accept", { text: "/context" }), "done");
+  const again = (await next).order;
+  assert.notEqual(again.id, order.id);
+  await w.did(again, { text: "3k" });
+  await w.order("done", "context");
 });

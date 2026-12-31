@@ -126,7 +126,7 @@ struct SessionBar: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(.isHeader)
-      if computer.takesNames, conversation.session != nil { SignButton("person.badge.plus", "Share this session") { show(.share) } }
+      if computer.takesGuests, computer.live, conversation.session != nil, !conversation.isClearing { SignButton("person.badge.plus", "Share this session") { show(.share) } }
       SignButton("ellipsis", "Session menu", action: onMenu)
     }
     .padding(.horizontal, 4)

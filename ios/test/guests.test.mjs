@@ -50,7 +50,7 @@ test("from now on: the guest sees what comes after, under a name that says nothi
   assert.equal(row(await w.shared((all) => row(all).shared.all)).title, "atlas");
   // The end of it, on screen and in the list.
   assert.equal(await ada.do("unshare", { on: w.on, session: "atlas", guest: w.bobId }), "done");
-  await toast(bob, /doesn’t share this session any more/);
+  await toast(bob, /^Not shared any more/);
   assert.deepEqual([await bob.screen(), (await bob.do("own and shared")).shared], [null, []]);
   await w.own((all) => !row(all).watchers.length, "nobody to watch");
 });
@@ -170,14 +170,16 @@ test("names: a session and a computer, on every phone, and back to their own; wh
   assert.deepEqual((await ada.do("own and shared")).machines, ["Workshop"], "it is kept");
 });
 
+const plain = (words) => words.replace(/ at .+$/s, ""); // without the time, and where
+
 test("who was let in stands there once, also after a start", { skip }, async (t) => {
   const w = await Neighbours.meet(t, "studio"), { ada } = w;
   assert.deepEqual(await ada.do("arrivals"), []);
   await w.comes();
-  assert.deepEqual(await until(async () => { const all = await ada.do("arrivals"); return all.length && all; }, "the word of it"), ["bob was let in as a guest. Wasn’t that you? Look under Connections."]);
+  assert.deepEqual((await until(async () => { const all = await ada.do("arrivals"); return all.length && all; }, "the word of it")).map(plain), ["bob was let in as a guest"]);
   await ada.do("start", w.net);
   await ada.live(w.on);
-  assert.deepEqual(await until(async () => { const all = await ada.do("arrivals", { seen: true }); return all.length && all; }, "it once more"), ["bob was let in as a guest. Wasn’t that you? Look under Connections."]);
+  assert.deepEqual((await until(async () => { const all = await ada.do("arrivals", { seen: true }); return all.length && all; }, "it once more")).map(plain), ["bob was let in as a guest"]);
   assert.deepEqual(await ada.do("arrivals"), []);
   await ada.do("start", w.net);
   await ada.live(w.on);

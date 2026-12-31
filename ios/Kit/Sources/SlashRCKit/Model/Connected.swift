@@ -144,7 +144,7 @@ extension Date {
   var clock: String { formatted(date: .omitted, time: .shortened) }
   var inFull: String { "\(formatted(date: .numeric, time: .omitted)), \(clock)" }
   /// A day, as a sentence has it: "today", "yesterday", "on December 26", with the year if that is another one. The app speaks English, and so does the month.
-  var day: String { day(from: .now) }
+  public var day: String { day(from: .now) }
   func day(from now: Date) -> String {
     let calendar = Calendar.current, days = calendar.dateComponents([.day], from: calendar.startOfDay(for: self), to: calendar.startOfDay(for: now)).day
     if days == 0 || days == 1 { return days == 0 ? "today" : "yesterday" }

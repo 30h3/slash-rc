@@ -127,7 +127,7 @@ struct Commands: View {
     VStack(alignment: .leading, spacing: 0) {
       Rule()
       if let problem = problem ?? trouble { Problem(problem).padding(.vertical, 8) }
-      if hasMore { line("A command goes without anything after it from here.") } else if isBusy { line("Commands can run when the session is ready.") }
+      if hasMore { line("A command goes without anything after it from here. Like this it is a message.") } else if isBusy { line("Commands can run when the session is ready.") }
       if conversation.menu == nil { if trouble == nil { line("Asking your computer…") } } else if all.isEmpty {
         line(conversation.menu?.note == nil ? "No such command here. You can send it as a message all the same." : conversation.menu!.note!)
       } else {

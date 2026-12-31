@@ -221,6 +221,7 @@ private struct SessionRow: View {
         if !waits.text.isEmpty { Gist(text: waits.text, isCode: waits.isCode) } // a question that can't be shown has no words
         if waits.count > 1 { Text(verbatim: "and \(waits.count - 1) more").style(Theme.second).foregroundStyle(Theme.soft) }
       }
+      if session.shared == nil, let first = suggested.first { Text(verbatim: suggested.count > 1 ? "\(suggested.count) suggestions wait" : "\(first.user) suggested something").style(Theme.second).foregroundStyle(Theme.soft) }
     }
     .multilineTextAlignment(.leading)
     .padding(.horizontal, isWaiting ? 14 : Theme.side)
@@ -231,6 +232,7 @@ private struct SessionRow: View {
     .accessibilityElement(children: .combine)
   }
 
+  private var suggested: [Suggestion] { row.computer.suggestions(for: row.session.id) }
   /// Somebody else is asked there.
   private var words: String { row.session.shared.map { shared in row.state == .waiting || row.state == .computer ? "Waiting for \(shared.owner)" : row.words } ?? row.words }
   private var folder: String { shortPath(row.session.folder, 30).inPlace }

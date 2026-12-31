@@ -47,7 +47,7 @@ public struct Suggestion: Identifiable, Sendable, Equatable {
 
 extension Computer {
   /// All that there are for a session: for the owner those that wait, and for a guest their own of the last hour, the oldest first.
-  func suggestions(for sid: String) -> [Suggestion] {
+  public func suggestions(for sid: String) -> [Suggestion] {
     let said = suggested[sid] ?? []
     return said + (suggesting[sid] ?? []).filter { one in !said.contains { $0.id == one.id } }
   }
@@ -57,14 +57,15 @@ extension Computer {
     let was = suggested[sid] ?? [], now = d["list"].list.compactMap(Suggestion.init)
     suggested[sid] = now.isEmpty ? nil : now
     suggesting[sid]?.removeAll { one in now.contains { $0.id == one.id } }
-    guard !isGuest, loaded, let new = now.last(where: { one in !was.contains { $0.id == one.id } }) else { return }
-    onToast(Toast(title: "\(new.user) suggested something", text: sessions.first { $0.id == sid }.map { "For “\($0.title)”." } ?? "", place: Place(computer: id, session: sid)))
+    guard !isGuest, loaded, let new = now.last(where: { one in !was.contains { $0.id == one.id } }), heard.insert(new.id).inserted else { return } // one whose command didn't run is back, and no news
+    onToast(Toast(title: "\(new.user) suggested something", text: sessions.first { $0.id == sid }?.title ?? "", place: Place(computer: id, session: sid)))
   }
 
   /// It has said all that there are. One that got no answer and isn't among them didn't arrive, and can't any more: the computer takes nothing that was sent on
   /// an earlier connection. If it was started again meanwhile, or that is long ago, it has forgotten them, and nobody can say.
   func settleSuggestions(_ d: JSON) {
     suggested = Dictionary(d["suggestions"].list.compactMap { one in one["sid"].text.map { ($0, one["list"].list.compactMap(Suggestion.init)) } }) { $1 }
+    heard.formUnion(suggested.values.joined().map(\.id))
     for (sid, all) in suggesting {
       let epoch = sessions.first { $0.id == sid }?.epoch
       for one in all where one.state == .unsure && suggested[sid]?.contains(where: { $0.id == one.id }) != true {
@@ -123,7 +124,9 @@ extension Conversation {
       if !knows, let warning = menu?.commands.first(where: { $0.name == command })?.warning { return .asks(warning) }
       computer.expect(command, in: id)
     }
-    return await decide(one, ["do": "send", "as": .text(runs(one) ? "me" : from.rawValue)])
+    let said = await decide(one, ["do": "send", "as": .text(runs(one) ? "me" : from.rawValue)])
+    if said.problem != nil, let command = one.command { computer.expected[id]?.remove(command) }
+    return said
   }
 
   public func dismiss(_ one: Suggestion) async -> Reply { await decide(one, ["do": "dismiss"]) }
@@ -164,6 +167,6 @@ extension Conversation {
     if !shared.suggests { return "Nothing can be suggested right now." }
     if suggestions.count(where: { $0.state == .open }) >= Self.mostOpen { return "\(Self.mostOpen) of your suggestions are open. Wait, or take one back." }
     let over = draft.unicodeScalars.count - Self.mostWords
-    return over > 0 ? "A suggestion can have up to \(Self.mostWords.formatted()) characters." : nil
+    return over > 0 ? "A suggestion can have up to \(Self.mostWords.formatted()) characters. This has \((over + Self.mostWords).formatted())." : nil
   }
 }

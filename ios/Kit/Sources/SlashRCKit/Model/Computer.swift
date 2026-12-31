@@ -71,6 +71,7 @@ public final class Computer: Identifiable {
   /// By session: what phones have ordered there.
   var orders: [String: [Order]] = [:]
   @ObservationIgnored var expected: [String: Set<String>] = [:]
+  @ObservationIgnored var heard: Set<String> = [] // the suggestions that somebody here has been told about
   var clearing: Clearing?
   /// Tests: how long to wait for the session that goes on in place of one that was cleared.
   @ObservationIgnored package var clearedWithin = Duration.seconds(15)
@@ -371,7 +372,7 @@ public final class Computer: Identifiable {
   }
 
   /// Somebody has seen what it says about who was let in.
-  func sees(_ stamps: [Int]) {
+  func sees(_ stamps: [String]) {
     entry.seen = stamps
     onChange()
   }
@@ -381,7 +382,7 @@ public final class Computer: Identifiable {
   private func closed(_ sid: String, _ word: JSON = .null) {
     guard clearing?.sid != sid else { return } // it is known, and stays on the screen for a moment
     let copy = (conversation?.id == sid ? conversation : kept.first { $0.id == sid })?.copy, epoch = sessions.first { $0.id == sid }?.epoch
-    let isCleared = conversation?.id == sid && isCleared(sid)
+    let isCleared = conversation?.id == sid && isCleared(sid, word["why"].text)
     sessions.removeAll { $0.id == sid }
     suggested[sid] = nil
     for one in suggesting.removeValue(forKey: sid) ?? [] where one.state != .open { giveBack(one.text, to: sid) }
@@ -393,7 +394,7 @@ public final class Computer: Identifiable {
       conversation = nil
       // The name of this program is in small letters at the beginning of a sentence, too.
       let why = word["why"].text.map { $0.cut(200) }.map { "\($0.hasPrefix("slash-rc") ? $0 : $0.prefix(1).uppercased() + $0.dropFirst())." }
-      onToast(Toast(title: isGuest ? "\(entry.owner ?? "") doesn’t share this session any more" : "Session closed", text: isGuest ? "" : why ?? "This session isn't shared any more."))
+      onToast(Toast(title: isGuest ? "Not shared any more" : "Session closed", text: isGuest ? "\(entry.owner ?? "") doesn’t share this session with you now." : why ?? "This session isn't shared any more."))
       Task { await link.watch() }
     }
     let left = Message.left(word, in: sid, epoch, there: mine(copy), here: (again + outbox).filter { $0.session == sid })

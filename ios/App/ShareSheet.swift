@@ -48,12 +48,6 @@ struct ShareSheet: View {
   @State private var everything = false
   @State private var busy: Set<String> = []
   @State private var problem: String?
-  @State private var naming: Naming?
-  @State private var name = ""
-  @State private var goesUnnamed = false // they have been asked once
-
-  /// What a name is being asked for: only for the session, or before somebody gets to see it.
-  private struct Naming: Equatable { var first: Phone.Candidate? }
 
   private var place: Place { Place(computer: conversation.computer.id, session: conversation.id) }
 
@@ -61,13 +55,10 @@ struct ShareSheet: View {
     let all = phone.candidates(for: place), session = conversation.session
     Sheet(title: "Share this session") {
       Say("They can watch and make suggestions. Nothing they suggest is sent until you say so.")
-      if !conversation.computer.takesGuests {
-        Say("Sharing goes through slash-rc Cloud. Type **/\u{2060}slash\u{2060}-\u{2060}rc cloud** on your computer.", isLoud: true)
-      } else {
         if let session, session.given == nil, !everything {
           VStack(alignment: .leading, spacing: 10) {
             Say(verbatim: "They see this session as “\(session.unnamed)”.")
-            Button("Give it a name") { ask(Naming()) }.buttonStyle(.panel(style: Theme.second))
+            Button("Give it a name") { show(.rename) }.buttonStyle(.panel(style: Theme.second))
           }
         }
         VStack(alignment: .leading, spacing: 0) {
@@ -86,24 +77,10 @@ struct ShareSheet: View {
         }
         if let problem { Problem(problem) }
         if demo.wrappedValue == nil { account }
-      }
     }
     .task {
       await phone.account?.people.look()
       await phone.connections(of: conversation.computer).follow()
-    }
-    .alert(Text(verbatim: naming?.first == nil ? "Give it a name" : "Give it a name first?"), isPresented: Binding { naming != nil } set: { if !$0 { naming = nil } }, presenting: naming) { asked in
-      TextField("Name", text: $name)
-      Button(asked.first == nil ? "Save" : "Save and share") { Task { await save(asked.first) } }
-      if let first = asked.first {
-        Button("Share without a name") {
-          goesUnnamed = true
-          Task { await share(first) }
-        }
-      }
-      Button("Cancel", role: .cancel) {}
-    } message: { asked in
-      Text(verbatim: "Without one, \(asked.first.map { "\($0.handle) sees" } ?? "they see") “\(conversation.session?.unnamed ?? "")”.")
     }
     .onChange(of: conversation.session == nil) { if conversation.session == nil, !conversation.isClearing { show(nil) } }
   }
@@ -120,9 +97,7 @@ struct ShareSheet: View {
         Button("Stop") { act(one) { await stop(one) } }.buttonStyle(.panel()).disabled(isBusy)
           .accessibilityLabel(Text(verbatim: "Stop sharing with \(one.handle)"))
       } else if one.isIn {
-        Button(isBusy ? "Sharing…" : "Share") {
-          if conversation.session?.given == nil, !everything, !goesUnnamed { ask(Naming(first: one)) } else { act(one) { await share(one) } }
-        }
+        Button(isBusy ? "Sharing…" : "Share") { act(one) { await share(one) } }
         .buttonStyle(.panel(.main))
         .disabled(isBusy || !conversation.computer.live)
         .accessibilityLabel(Text(verbatim: "Share with \(one.handle)"))
@@ -137,19 +112,17 @@ struct ShareSheet: View {
     if let account = phone.account {
       if let person = account.person {
         if person.handle == nil {
-          Say("To share a session, you need a user name.", isLoud: true)
+          Say("To share a session with somebody new, you need a user name.", isLoud: true)
           Button("Pick a user name") { show(.name) }.buttonStyle(.panel(isWide: true))
         } else { LinkButton("Add someone by user name") { show(.ask) } }
       } else {
-        Say("To share a session, sign in to slash-rc Cloud.", isLoud: true)
+        Say("To share it with somebody new, sign in to slash-rc Cloud.", isLoud: true)
         if let problem = account.problem { Problem(problem) }
         Ways(account: account) { way in Task { await account.signIn(with: way); await account.people.look() } }
         Terms()
       }
     }
   }
-
-  private func ask(_ what: Naming) { (name, problem, naming) = ("", nil, what) }
 
   private func act(_ one: Phone.Candidate, _ what: @escaping () async -> Void) {
     guard busy.insert(one.id).inserted else { return }
@@ -169,13 +142,6 @@ struct ShareSheet: View {
   private func stop(_ one: Phone.Candidate) async {
     problem = (await phone.unshare(place, with: one.id)).problem
     if problem == nil { announce("\(one.handle) can’t watch any more.") }
-  }
-
-  private func save(_ first: Phone.Candidate?) async {
-    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !name.isEmpty else { return }
-    problem = (await phone.rename(place, to: name)).problem
-    if problem == nil, let first { act(first) { await share(first) } }
   }
 }
 
@@ -240,14 +206,14 @@ struct ModelSheet: View {
             ForEach(menu.models, id: \.self) { name in
               let isUsed = menu.isUsed(name)
               Button { use(name) } label: {
-                Listed(name: SessionMenu.title(name), says: isUsed ? "In use now" : nil) { if isUsed { Sign("checkmark").fontWeight(.semibold) } }
+                Listed(name: SessionMenu.title(name), says: says(name, menu, isUsed, last)) { if isUsed { Sign("checkmark").fontWeight(.semibold) } }
               }
               .buttonStyle(RowButton())
               .disabled(isBusy || last?.isUnderway == true || isUsed)
               .accessibilityAddTraits(isUsed ? .isSelected : [])
             }
           }
-          if let last, last.isUnderway || last.at > opened { Text(verbatim: last.words).style(Theme.second).foregroundStyle(last.isBad ? Theme.wrong : Theme.ink).onChange(of: last.words, initial: true) { announce(last.words) } }
+          if let last, !last.isUnderway, last.at > opened { Text(verbatim: last.words).style(Theme.second).foregroundStyle(last.isBad ? Theme.wrong : Theme.ink).onChange(of: last.words, initial: true) { announce(last.words) } }
           if conversation.session?.state == .working { Say("It switches as soon as Claude Code has a moment.") }
           Say(verbatim: SessionMenu.alsoDefault)
         }
@@ -258,6 +224,12 @@ struct ModelSheet: View {
   }
 
   @State private var opened = Date.now
+
+  private func says(_ name: String, _ menu: SessionMenu, _ isUsed: Bool, _ last: Order?) -> String? {
+    if let last, last.isUnderway, last.name == name { return "Switching…" }
+    let full = SessionMenu.title(menu.model)
+    return isUsed ? full == SessionMenu.title(name) || menu.model == name ? "In use now" : "In use now: \(full)" : nil
+  }
 
   private func use(_ name: String) {
     (isBusy, problem) = (true, nil)

@@ -74,7 +74,7 @@ struct Home: View {
     case .rename:
       if let conversation = phone.conversation, let session = conversation.session {
         let place = Place(computer: conversation.computer.id, session: session.id)
-        RenameSheet(title: "Rename session", now: session.title, says: "Only the name here and for people who watch. Nothing changes in Claude Code.", tool: session.tool.app, hasOwn: session.given != nil) { await phone.rename(place, to: $0) }
+        RenameSheet(title: "Rename session", now: session.title, says: "Only here, and for people who watch. Nothing changes in Claude Code.", tool: session.tool.app, hasOwn: session.given != nil) { await phone.rename(place, to: $0) }
       }
     case .renameComputer(let id):
       if let computer = known(id) { RenameSheet(title: "Rename computer", now: phone.name(of: computer), says: "All your phones see it.", hasOwn: true) { await phone.rename(computer, to: $0) } }

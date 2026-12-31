@@ -50,7 +50,7 @@ extension Phone {
   public func unshare(_ place: Place, with guest: String) async -> Reply { await sharing(place, ["guest": .text(guest), "on": false]) }
 
   private func sharing(_ place: Place, _ body: JSON) async -> Reply {
-    await change(place.computer, "POST", "/api/sessions/\(place.session)/guests", body, unwritten: body["on"].bool == true ? "It’s shared until %@ restarts: that couldn’t be written down there." : "That couldn’t be written down on %@, so it may be shared again after a restart.")
+    await change(place.computer, "POST", "/api/sessions/\(place.session)/guests", body, unwritten: body["on"].bool == true ? "It ends when slash-rc restarts there: that couldn’t be written down." : "That couldn’t be written down on your computer, so it may be shared again after a restart.")
   }
 
   /// That person isn't let in at this computer any more, with any of their phones, and nothing there is shared with them.
@@ -88,7 +88,8 @@ extension Phone {
     public let kind: Kind
     public let name: String
     public let at: Date
-    public var id: String { "\(computer) \(kind) \(at.timeIntervalSince1970)" }
+    public var id: String { "\(computer) \(Self.stamp(kind, name, at))" }
+    static func stamp(_ kind: Kind, _ name: String, _ at: Date) -> String { "\(kind) \(Int((at.timeIntervalSince1970 * 1000).rounded())) \(name)" }
   }
 
   /// A phone that another phone has let in is said by `newcomers` already.
@@ -107,7 +108,7 @@ extension Computer {
   /// The computer's own way to say when that was, which is the same over both ways to it.
   struct LetInThere: Equatable {
     let kind: Phone.Arrival.Kind, name: String, at: Date
-    var stamp: Int { Int((at.timeIntervalSince1970 * 1000).rounded()) }
+    var stamp: String { Phone.Arrival.stamp(kind, name, at) }
     init?(_ d: JSON) {
       guard let kind = d["kind"].text.flatMap(Phone.Arrival.Kind.init), let at = d["at"].time else { return nil }
       (self.kind, name, self.at) = (kind, (d["name"].text ?? "").brief, at)
@@ -115,8 +116,7 @@ extension Computer {
   }
 
   func seen(_ one: Phone.Arrival) {
-    let stamp = Int((one.at.timeIntervalSince1970 * 1000).rounded())
-    sees(((entry.seen ?? []) + [stamp]).suffix(40))
+    sees(((entry.seen ?? []) + [Phone.Arrival.stamp(one.kind, one.name, one.at)]).suffix(40))
   }
 }
 

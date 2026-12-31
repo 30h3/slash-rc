@@ -117,10 +117,10 @@ extension LinkError {
     case 1013: ("slash-rc Cloud is busy.", "busy", 15)
     case 4404: ("Your computer isn't connected. It has to be awake and online, with a session shared by /slash-rc cloud. If you removed this phone there, pair it again.", "away", 0)
     case 4409: ("slash-rc is connected with this phone's keys from somewhere else.", "elsewhere", 0)
-    case 4429: ("This computer has used its share of the relay for now.", "limit", 60)
+    case 4429: ("Too many calls came at once.", "limit", 15) // the relay counts them for each phone, so this is over in seconds
     case 4400...: ("This app and the relay don't understand each other. Update the app, or open it again.", "version", 30)
     default: ("The connection was lost.", "network", 0)
     }
-    self.init(message: text, code: name, wait: .seconds(wait * .random(in: 0.5...1)))
+    self.init(message: text, code: name, wait: .seconds(wait * .random(in: code == 4429 ? 2 / 3...1 : 0.5...1)))
   }
 }

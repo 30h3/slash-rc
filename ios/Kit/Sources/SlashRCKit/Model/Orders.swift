@@ -134,8 +134,11 @@ extension Computer {
 
   // MARK: /clear leads to another session
 
-  /// An order from here is emptying that session, or has.
-  func isCleared(_ sid: String) -> Bool { orders[sid]?.last { $0.isMine && $0.what == .command && $0.name == "clear" }.map { $0.isUnderway || $0.to != nil } == true }
+  /// A command from here has emptied that session: `why` it ended, in the computer's words, or the order says already where it goes on. No name of a command is
+  /// looked at, since a project can have one of any name.
+  func isCleared(_ sid: String, _ why: String?) -> Bool {
+    orders[sid]?.last { $0.isMine && $0.what == .command }.map { $0.to != nil || ($0.isUnderway && why == "the conversation was cleared") } == true
+  }
 
   /// The session on screen was closed because somebody here has cleared it. It stays there until the computer names the one that goes on in its place.
   func clears(_ sid: String, _ left: [Message]) {
@@ -150,7 +153,7 @@ extension Computer {
     clearing = nil
     if let draft = drafts.removeValue(forKey: sid) { put(draft, in: to) }
     show(to)
-    onToast(Toast(title: "This is the new conversation", text: ""))
+    onToast(Toast(title: "This is the new conversation.", text: ""))
     bringBack(now.left, to: to)
   }
 
@@ -161,7 +164,7 @@ extension Computer {
     clearing = nil
     if !isLeft {
       if conversation?.id == now.sid { show(nil) }
-      onToast(Toast(title: "The conversation was cleared", text: "Type /slash-rc on your computer to go on here."))
+      onToast(Toast(title: "The conversation was cleared.", text: "Type /slash-rc on your computer to go on here."))
     }
     bringBack(now.left, to: now.sid)
   }

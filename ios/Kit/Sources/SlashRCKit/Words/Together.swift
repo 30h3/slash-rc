@@ -16,7 +16,7 @@ extension Conversation {
       return ("Shared by \(owner) · \(does)", false)
     }
     let here = session?.watchers.filter(\.isHere).map(\.handle) ?? []
-    let does = isClearing ? "Clearing…" : isWaiting || here.isEmpty ? (state == .working ? "Working…" : Words.state(state)) : here.count == 1 ? "\(here[0]) is watching" : "\(here.count == 2 ? here.listed() : "\(here[0]) and \(here.count - 1) others") are watching"
+    let does = isClearing ? "Clearing…" : here.isEmpty || ![.idle, .working].contains(state) ? state.words : here.count == 1 ? "\(here[0]) is watching" : "\(here.count == 2 ? here.listed() : "\(here[0]) and \(here.count - 1) others") are watching"
     return ("Connected · \(does)", isWaiting && !isClearing)
   }
 
@@ -28,12 +28,17 @@ extension Conversation {
     let owner = session?.shared?.owner ?? ""
     let asks = switch ask.json["ask"].text {
     case "question": "\(tool.who) asks a question. \(owner) answers it."
-    case "plan": "\(tool.who) has a plan. \(owner) decides."
+    case "plan": "\(tool.who) has a plan ready. \(owner) decides."
     default: "\(tool.who) asks for permission. \(owner) decides."
     }
     guard ask.state != "open" else { return asks }
     let how = ask.json["how"].text ?? ""
-    return how.hasPrefix("allowed") ? "Allowed" : how.hasPrefix("denied") || how == "stopped" ? "Not allowed" : how.hasPrefix("answered") ? "Answered" : "Over"
+    let asked = switch ask.json["ask"].text {
+    case "question": "asked a question"
+    case "plan": "had a plan ready"
+    default: "asked for permission"
+    }
+    return "\(tool.who) \(asked) · \(Words.outcome(how))"
   }
 
   /// Whether the text of a suggestion is one of the session's commands, and nothing else. Such a one runs as the owner's own.
@@ -115,17 +120,17 @@ extension Suggestion {
 extension Session.Watcher {
   /// What they see of a session.
   public var words: String {
-    let sees = isAll ? "Sees everything" : since.map { "Sees what comes since \($0.brief)" } ?? "Sees what comes next"
+    let sees = isAll ? "Sees everything" : "Sees what comes since \(since?.moment ?? "then")"
     return isHere ? "Watching now. \(sees)" : sees
   }
 }
 
 extension Guest {
-  /// What is shared with them. `titles`: of the sessions that this phone sees.
+  /// What is shared with them. `sessions`: those that this phone sees.
   public func words(_ sessions: [Session]) -> String {
     let n = self.sessions.count + more
-    if let one = sessions.first(where: { $0.watchers.contains { $0.id == id && $0.isHere } }) { return "Watching “\(one.title.cut(Connected.name))”" }
-    return n == 0 ? "Nothing shared" : n == 1 ? "1 session shared" : "\(n) sessions shared"
+    let first = n == 1 ? sessions.first { $0.watchers.contains { $0.id == id } }?.title.cut(Connected.name) : nil
+    return "Guest, \(n == 0 ? "nothing is shared with them" : n == 1 ? "sees \(first ?? "1 session")" : "sees \(n) sessions")\(isHere ? ", here now" : "")"
   }
 }
 
@@ -137,18 +142,16 @@ extension Order {
       let name = SessionMenu.title(name)
       return switch state {
       case .sending, .unsure, .waits, .runs: "Switching to \(name)…"
-      case .done: isOther ? "Claude Code uses \(SessionMenu.title(became.isEmpty ? model : became)) instead." : "\(name) is in use now."
-      case .failed: "The model didn’t change.\(why)"
-      case .late: "The model wasn’t switched: the session was busy for too long."
-      case .unknown: "It isn’t certain that the model was switched. Look at the session before you try again."
+      case .done: isOther ? "Another plugin changed that: \(SessionMenu.title(became.isEmpty ? model : became)) is in use now, not \(name)." : "\(SessionMenu.title(model.isEmpty ? self.name : model)) is in use now."
+      case .failed, .late: "The model wasn’t switched.\(why)"
+      case .unknown: "It isn’t certain that the model is \(name) now.\(why)"
       }
     }
     return switch state {
-    case .sending, .unsure, .waits, .runs: name == "clear" ? "Clearing…" : "Running \(title)…"
-    case .done: isOther && !ran.isEmpty ? "This ran in place of \(title): \(ran)" : "\(title) ran."
-    case .failed: "\(title) didn’t run.\(why)"
-    case .late: "\(title) wasn’t run: the session was busy for too long."
-    case .unknown: "It isn’t certain that \(title) ran. Look at the session before you run it again."
+    case .sending, .unsure, .waits, .runs: "Running \(title)…"
+    case .done: isOther ? "Another plugin changed that: \(ran.isEmpty ? "something else" : ran) ran, not \(title)." : "\(title) ran."
+    case .failed, .late: "\(title) didn’t run.\(why)"
+    case .unknown: "It isn’t certain that \(title) ran.\(why)"
     }
   }
   public var isBad: Bool { state == .failed || state == .late || state == .unknown }
@@ -162,12 +165,22 @@ extension SessionMenu {
     case "default": "Default"
     case "best": "Best available"
     case "opusplan": "Opus for plans, Sonnet for the rest"
-    default: ["opus", "sonnet", "haiku", "fable"].first { bare == $0 || bare.hasPrefix("claude-\($0)-") }?.begun ?? bare
+    default: Self.families.contains(bare) ? bare.begun : full(bare) ?? bare
     }
     return isLong ? "\(name), long memory" : name
   }
+  private static let families = ["opus", "sonnet", "haiku", "fable"]
+  /// "Opus 5.6" for claude-opus-5-6, with or without a date behind it.
+  private static func full(_ id: String) -> String? {
+    guard let m = id.wholeMatch(of: /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?/), families.contains(String(m.1)) else { return nil }
+    return "\(String(m.1).begun) \(m.2)\(m.3.map { ".\($0)" } ?? "")"
+  }
   /// Of the names to choose from, the one in use.
-  public func isUsed(_ name: String) -> Bool { !model.isEmpty && Self.title(name) == Self.title(model) }
+  public func isUsed(_ name: String) -> Bool {
+    if name == model { return true }
+    let isLong = name.hasSuffix("[1m]"), bare = isLong ? String(name.dropLast(4)) : name
+    return isLong == model.hasSuffix("[1m]") && Self.families.contains(bare) && model.hasPrefix("claude-\(bare)-")
+  }
 
   static let known = [
     "compact": "Shorten the conversation so far", "context": "See how full the memory is", "init": "Write a CLAUDE.md for this project", "code-review": "Look for mistakes in the changes",
@@ -182,16 +195,16 @@ extension SessionMenu.Command {
     if !about.isEmpty { return about }
     return switch from {
     case .claude: "From Claude Code"
-    case .user: "Yours, or this project’s"
-    case .plugin: name.contains(":") ? "From the plugin \(name.split(separator: ":")[0])" : "From a plugin"
-    case .mcp: "From a connected server"
+    case .user: "From this project, or your own"
+    case .plugin: "From a plugin"
+    case .mcp: "From an MCP server"
     case .other: "From somewhere else"
     }
   }
 
   /// The question before one that ends or empties something.
   public var question: (title: String, yes: String) {
-    switch name {
+    switch from == .claude ? name : "" {
     case "clear": ("Start over?", "Clear")
     case "exit": ("End Claude Code?", "End it")
     default: ("Run /\(name)?", "Run")
@@ -202,15 +215,23 @@ extension SessionMenu.Command {
 extension Phone.Arrival {
   /// Who, and what happened. `at`: what the computer is called.
   public func words(at computer: String) -> (first: String, rest: String) {
-    switch kind {
-    case .guest: (name, " was let in as a guest. Wasn’t that you? Look under Connections.")
-    case .phone: ("“\(name)”", " was connected. Wasn’t that you? Look under Connections.")
-    case .own: ("“\(name)”", " can manage \(computer) now. Wasn’t that you? Look under Connections.")
+    let when = "\(at.dayAndTime), on \(computer)."
+    return switch kind {
+    case .guest: (name, " was let in as a guest \(when)")
+    case .phone: (name, " was let in at the computer \(when)")
+    case .own: (name, " became a phone of your own \(when)")
     }
   }
 }
 
+extension Session.State {
+  /// The same words as in the list.
+  @MainActor public var words: String { Words.state(self) }
+}
+
 extension Date {
+  /// "9:41 AM", or "December 29, 9:41 AM" if that was another day.
+  public var moment: String { day == "today" ? clock : "\(brief), \(clock)" }
   /// The time, if that is today, or the day.
   public var brief: String { day == "today" ? clock : day.hasPrefix("on ") ? String(day.dropFirst(3)) : day }
 }

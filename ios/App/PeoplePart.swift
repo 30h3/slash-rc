@@ -36,7 +36,7 @@ struct PeoplePart: View {
         if let handle = person.handle {
           Listed(name: "@\(handle)", isBold: true) { Button("Change") { show(.name) }.buttonStyle(.panel()).accessibilityLabel("Change your user name") }
         } else {
-          Say("It’s what somebody types to share a session with you.")
+          Say("To share a session with somebody, both of you need a user name.")
           Button("Pick a user name") { show(.name) }.buttonStyle(.panel(isWide: true))
         }
       }
@@ -58,14 +58,23 @@ struct PeoplePart: View {
       let isNobody = people.asks.isEmpty && people.connected.isEmpty && people.asked.isEmpty && people.blocked.isEmpty
       if isNobody { Say("Nobody yet. Connect with somebody, and the two of you can share sessions.") } else {
         VStack(alignment: .leading, spacing: 0) {
+          if !people.asks.isEmpty { Text(people.asks.count == 1 ? "Asks to connect" : "Ask to connect").style(Theme.second).foregroundStyle(Theme.soft).padding(.bottom, 6).accessibilityAddTraits(.isHeader) }
           Rule()
           ForEach(people.asks) { one in
-            Listed(name: one.title, says: "Asks to connect", isBold: true) {
+            VStack(alignment: .leading, spacing: 10) {
+              VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: one.title).style(Theme.body, bold: true).foregroundStyle(Theme.ink)
+                Text(verbatim: one.since.map { "Asked \($0.day)" } ?? "Asks to connect").style(Theme.second).foregroundStyle(Theme.soft)
+              }
+              .accessibilityElement(children: .combine)
               HStack(spacing: 8) {
-                button("Decline", .decline, one, people)
                 button("Accept", .accept, one, people, look: .main)
+                button("Decline", .decline, one, people)
+                button("Block", .block, one, people)
               }
             }
+            .padding(.vertical, 12)
+            .overlay(alignment: .bottom) { Rule() }
           }
           if !people.asks.isEmpty {
             Say("Accept only whom you know: ask them yourself whether that is their name. Accepting shares nothing yet.").padding(.vertical, 10)
@@ -76,7 +85,7 @@ struct PeoplePart: View {
             Button { show(.person(one.id)) } label: { Listed(name: one.title, says: one.since.map { "Connected since \($0.brief)" } ?? "Connected") { Chevron() } }.buttonStyle(RowButton())
           }
           ForEach(people.asked) { Listed(name: $0.title, says: "You asked. They have to accept.") { [one = $0] in button("Take back", .cancel, one, people) } }
-          ForEach(people.blocked) { Listed(name: $0.title, says: "Blocked") { [one = $0] in button("Unblock", .unblock, one, people) } }
+          ForEach(people.blocked) { Listed(name: $0.title, says: $0.since.map { "Blocked \($0.day)" } ?? "Blocked") { [one = $0] in button("Unblock", .unblock, one, people) } }
         }
       }
       LinkButton("Add someone by user name") { show(.ask) }
@@ -196,6 +205,7 @@ struct AskSheet: View {
 struct PersonSheet: View {
   let people: People
   let one: People.Someone
+  @Environment(Phone.self) private var phone
   @Environment(\.show) private var show
   @State private var asks: People.Deed?
 
@@ -204,18 +214,20 @@ struct PersonSheet: View {
     Sheet(title: name) {
       if let since = one.since { Say(verbatim: "Connected since \(since.brief)") }
       if one.name != nil {
-        VStack(alignment: .leading, spacing: 10) {
-          Say(verbatim: "To share your sessions with \(name), let them in on your computer once.", isLoud: true)
-          Button("Let in with a number") { show(.letGuest(one.id)) }.buttonStyle(.panel(isWide: true))
+        if phone.machines.contains(where: { phone.front(of: $0).takesGuests }) {
+          Part(Text("Share your sessions")) {
+            Say(verbatim: "Let their phone in once, by its number. \(one.name!) sees nothing until you share a session.")
+            Button { show(.letGuest(one.id)) } label: { Text(verbatim: "Let \(one.name!) in") }.buttonStyle(.panel(isWide: true))
+          }
         }
-        VStack(alignment: .leading, spacing: 10) {
-          Say(verbatim: "To watch theirs, get a number here and tell it to them.", isLoud: true)
-          Button { show(.wait(one.name!)) } label: { Text(verbatim: "Wait at \(name)’s computer") }.buttonStyle(.panel(isWide: true))
+        Part(Text("Watch theirs")) {
+          Say(verbatim: "This phone shows a number, and \(one.name!) types it on their side.")
+          Button("Show a number") { show(.wait(one.name!)) }.buttonStyle(.panel(isWide: true))
         }
       }
       if let problem = people.problem { Problem(problem) }
       VStack(alignment: .leading, spacing: 10) {
-        Button("End the connection") { asks = .end }.buttonStyle(.panel(.danger, isWide: true))
+        Button("End it") { asks = .end }.buttonStyle(.panel(.danger, isWide: true))
         if one.name != nil { Button("Block") { asks = .block }.buttonStyle(.panel(.danger, isWide: true)) }
       }
       .disabled(isBusy)
@@ -225,7 +237,7 @@ struct PersonSheet: View {
       Button(deed == .block ? "Block" : "End it", role: .destructive) { Task { if await people.does(deed, one) { show(nil) } } }
       Button("Cancel", role: .cancel) {}
     } message: { deed in
-      Text(deed == .block ? "They can’t ask you again. They aren’t told." : "Neither of you can share with the other any more. What you share with them now ends.")
+      Text(deed == .block ? "That ends what you two share now, and they can’t ask you again. They aren’t told." : "Neither of you can share with the other any more, and what you two share now ends.")
     }
   }
 }
@@ -241,12 +253,12 @@ struct LetGuest: View {
 
   var body: some View {
     let handle = one.name ?? ""
-    Sheet(title: "Let in \(one.title)") {
+    Sheet(title: "Let in \(handle)") {
       if case .done(let went) = letIn?.state { done(went) } else {
-        Say(verbatim: "\(handle) opens slash-rc on their phone, picks you under People, and gets a number. Ask them for it, by phone or in person.", isLoud: true)
+        Say(verbatim: "\(handle) opens slash-rc on their phone, taps you under People, and then “Show a number”. Ask them for it yourself, by phone or in person.", isLoud: true)
         VStack(alignment: .leading, spacing: 10) {
-          Text("Their number").style(Theme.second).foregroundStyle(Theme.ink).accessibilityHidden(true)
-          NumberField(number: $number, isTyping: $isTyping, label: "Their number")
+          Text(verbatim: "Number on \(handle)’s phone").style(Theme.second).foregroundStyle(Theme.ink).accessibilityHidden(true)
+          NumberField(number: $number, isTyping: $isTyping, label: "Number on their phone")
           if let problem = letIn?.problem { Problem(problem) }
           if let trouble = letIn?.trouble { Say(verbatim: trouble) }
           Button(doing) {
@@ -268,20 +280,20 @@ struct LetGuest: View {
   }
 
   private var isBusy: Bool { switch letIn?.state { case .looking, .giving: true; default: false } }
-  private var doing: String { isBusy ? "Letting \(one.title) in…" : "Let in" }
+  private var doing: String { isBusy ? "Letting \(one.name ?? "") in…" : "Let in" }
 
   @ViewBuilder private func done(_ went: LetIn.Went) -> some View {
     let isIn = !went.isOn.isEmpty
     VStack(alignment: .leading, spacing: 13) {
-      Title(isIn ? "\(one.title) is let in as a guest." : "\(one.title) isn’t in yet")
-      if isIn { Say(verbatim: "On \(went.isOn.sorted().listed()).", isLoud: true) } else { Say("They showed the right number, but haven’t come to any of your computers. Try again with a new one.", isLoud: true) }
+      Title(isIn ? "\(one.name ?? "") is in" : "\(one.name ?? "") isn’t in yet")
+      if isIn { Say(verbatim: "As a guest, on \(went.isOn.sorted().listed()). They see nothing until you share a session with them.", isLoud: true) } else { Say("It was the right number, but that phone hasn’t come to any of your computers. Ask for a new one, and type that.", isLoud: true) }
       if isIn, !went.isNotOn.isEmpty { Say(verbatim: "Not on \(went.isNotOn.sorted().listed()): their phone hasn’t come there.") }
-      if !went.away.isEmpty { Say(verbatim: "Not on \(went.away.sorted().listed()): \(went.away.count > 1 ? "they aren’t" : "it isn’t") connected.") }
+      if !went.away.isEmpty { Say(verbatim: "Not on \(went.away.sorted().listed()): not connected right now.") }
       ForEach(went.refused, id: \.computer) { Say(verbatim: "Not on \($0.computer.cut(40)): \($0.why)") }
-      if isIn, let open = phone.conversation, !open.isGuest { Button("Share a session") { show(.share) }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8) }
+      if isIn, let open = phone.conversation, !open.isGuest { Button("Share the session") { show(.share) }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8) }
       Button("Done") { show(nil) }.buttonStyle(.panel(isWide: true))
     }
-    .onAppear { announce(isIn ? "\(one.title) is let in as a guest." : "\(one.title) isn’t in yet") }
+    .onAppear { announce(isIn ? "\(one.name ?? "") is in" : "\(one.name ?? "") isn’t in yet") }
   }
 }
 
@@ -314,12 +326,12 @@ struct WaitSheet: View {
 
   var body: some View {
     let number: String? = if case .number(let n) = phone.door?.state { n } else { nil }
-    Sheet(title: "Your number for @\(owner)") {
+    Sheet(title: "Your number for \(owner)") {
       switch phone.door?.state {
       case .entering: Say("One moment…", isLoud: true)
       case .over(let why):
         Problem(why)
-        Button("Show a new number") { phone.waitAtDoor(isTapped: true) }.buttonStyle(.panel(.main, isWide: true))
+        Button("New number") { phone.waitAtDoor(isTapped: true) }.buttonStyle(.panel(.main, isWide: true))
       default:
         if case .failed(let why) = phone.before { Problem(why) } else {
           Text(verbatim: number.map { "\($0.prefix(3)) \($0.dropFirst(3))" } ?? "…")
@@ -329,10 +341,11 @@ struct WaitSheet: View {
             .foregroundStyle(Theme.ink)
             .accessibilityLabel(Text(verbatim: number?.spelled ?? "No number yet"))
             .onChange(of: number, initial: true) { if let number { announce("Your number is \(number.spelled)") } }
-          Say(verbatim: "Tell it only to \(owner), by phone or in person. \(owner) types it in slash-rc.", isLoud: true)
+          Say(verbatim: "Tell it only to \(owner), by phone or in person.", isLoud: true)
           status(number)
           if let me = phone.account?.person?.handle {
-            Folded("At the computer") { Typed("/slash-rc confirm @\(me) \(number ?? "…")") }
+            Say(verbatim: "\(owner) opens you, @\(me), under People, taps “Let \(me) in”, and types it there. You then see what \(owner) shares with you, and nothing else.")
+            Folded("On a computer") { Typed("/slash-rc confirm @\(me) \(number ?? "…")") }
           }
         }
       }
@@ -348,6 +361,6 @@ struct WaitSheet: View {
     else if number == nil { Say("Getting a number…") }
     else if let asleep = door?.asleep { Say(verbatim: asleep) }
     else if let others = door?.others, others != .none { Say(others == .before ? "This is a new number, because somebody has typed others." : "Somebody has typed another number. Tell them this one again.") }
-    else { Say(verbatim: "Waiting for \(owner)…") }
+    else { Say(verbatim: "Waiting for \(owner)… Good for 10 minutes.") }
   }
 }

@@ -154,7 +154,7 @@ import Testing
     let menu = try #require(c.menu)
     #expect(menu.isUsed("opus") && !menu.isUsed("sonnet"))
     #expect(await c.use(model: "sonnet") == .done)
-    #expect(try await until("the other model") { c.orders.last?.state == .done ? c.orders.last?.words : nil } == "Sonnet is in use now.")
+    #expect(try await until("the other model") { c.orders.last?.state == .done ? c.orders.last?.words : nil } == "Sonnet 5 is in use now.")
     let clear = try #require(menu.commands.first { $0.name == "clear" })
     #expect(await c.run(clear) == .asks(clear.warning!))
     #expect(await c.run(clear, knows: true) == .done)

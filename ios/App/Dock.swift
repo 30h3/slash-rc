@@ -21,7 +21,7 @@ struct Dock: View {
         if isWriting, room.isTiny { About(card: card) { isWriting = false }.id(card.id) } else {
           RequestCard(card: card, isWriting: $isWriting, listening: $listening).id(card.id)
           if !conversation.others.isEmpty { Others(conversation: conversation) { listening = .question } }
-          if let first = suggested.first { Text(verbatim: suggested.count > 1 ? "\(suggested.count) suggestions wait" : "\(first.user) suggested something").style(Theme.second).foregroundStyle(Theme.soft).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 2) }
+          if let first = suggested.first { Text(verbatim: suggested.count > 1 ? "\(suggested.count) suggestions come after this request." : "\(first.user) suggested something. It comes after this request.").style(Theme.second).foregroundStyle(Theme.soft).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 2) }
         }
       } else if let first = suggested.first, !(isWriting && room.isLow), conversation.typing == nil {
         SuggestionCard(one: first, count: suggested.count, conversation: conversation).id(first.id)

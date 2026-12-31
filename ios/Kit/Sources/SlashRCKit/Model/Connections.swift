@@ -288,7 +288,7 @@ public final class Connections {
   /// Before somebody who was let in to watch is let in no more.
   public func removes(_ g: Guest) -> Question {
     Question(
-      title: "Remove \(g.handle)?", text: "They’re out at once, on all their phones, and see nothing here any more. To come back, they need a new number.", yes: "Remove", key: g.id,
+      title: "Remove \(g.handle) from \(short)?", text: "They’re out at once, on all their phones, and see nothing there any more. To come back they need a new number.", yes: "Remove", key: g.id,
       requests: [("DELETE", "/api/guests/\(g.id)", [:])], endsSheet: true, done: { _ in ("Removed", "\(g.handle) sees nothing on \(self.short) any more.") },
       undone: "\(g.handle) is out, and would be let in again after a restart of slash-rc.", failed: "Couldn’t remove \(g.handle)")
   }
