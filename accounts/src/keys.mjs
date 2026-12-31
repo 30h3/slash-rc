@@ -54,6 +54,12 @@ export async function ticketFor(env, them) {
 // somebody else's by sight, and proves nothing: one in 65536 has the same.
 export const nameFor = async (env, them) => wordsOf(toB64u(await madeOf(env, "name", them))).replace(" ", "-");
 
+// A user name as it is remembered while nobody else can have it. A fingerprint alone could be found out by trying names.
+export async function markOf(env, handle) {
+  const own = await crypto.subtle.importKey("raw", fromB64u(env.TICKET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toB64u(new Uint8Array(await crypto.subtle.sign("HMAC", own, utf8(`slash-rc handle v1\0${handle}`))));
+}
+
 // SIGN: the passes that the relay lets computers in by (relay/src/admission.mjs reads them). One says the ticket, until when, and how many.
 export async function passFor(env, { ticket, until }, sec) {
   const x = Math.min(sec + PASS_SEC, until == null ? Infinity : (until + 1) * DAY);

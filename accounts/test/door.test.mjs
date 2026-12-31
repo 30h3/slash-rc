@@ -110,9 +110,9 @@ test("a wrong number: nobody is in, and the phone still waits", async () => {
 test("each side hears what the other one said, as soon as it is said, and only what it doesn't have yet", async () => {
   const s = service(), { phone, computer } = await household(s), other = s.phone(), door = await stands(phone), [one, two] = [id(), id()];
   await other.signIn();
-  assert.deepEqual((await computer.ask("look")).json, { doors: [door] });
-  assert.deepEqual((await other.ask("POST", "/v1/look")).json, { doors: [door] });
-  assert.deepEqual((await phone.ask("POST", "/v1/look")).json, { doors: [] }, "not its own");
+  assert.deepEqual((await computer.ask("look")).json, { doors: [door], handle: null, guests: [] });
+  assert.deepEqual((await other.ask("POST", "/v1/look")).json, { doors: [door], handle: null, guests: [] });
+  assert.deepEqual((await phone.ask("POST", "/v1/look")).json, { doors: [], handle: null, guests: [] }, "not its own");
 
   const hears = talks(phone, door, { wait: 25 }), at = s.time.now;
   await s.time.sleep(3 * SEC);

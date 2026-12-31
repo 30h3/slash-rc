@@ -104,6 +104,16 @@ test("only what a computer sends: signed for this service, today, and with nothi
   const ask = async ({ url = to, method = "POST", ttl = "900", body, authorization = signed() } = {}) =>
     (await handle(new Request(url, { method, headers: { ...(ttl && { ttl }), ...(authorization && { authorization }) }, ...(body && { body, duplex: "half" }) }), f.env, { apple: f.apple })).status;
   assert.equal(await ask(), 201);
+  // The two other sentences, by a word behind the address. Each has a place of its own on the lock screen.
+  const same = f.got[0].headers["apns-collapse-id"];
+  for (const [word, says] of [["shared", "Someone shared a session with you."], ["suggested", "Someone suggested something for a session."]]) {
+    assert.equal(await ask({ url: `${to}/${word}` }), 201);
+    const { headers, body } = f.got.pop();
+    assert.deepEqual([body, headers["apns-collapse-id"]], [{ aps: { alert: { title: "slash-rc", body: says }, sound: "default", "thread-id": "slash-rc" }, at: same }, `${same}-${word}`]);
+    assert.equal(await ask({ url: `${to}/${word}`, authorization: "" }), 403);
+    assert.equal(await ask({ url: `${to}/${word}`, body: "@ada" }), 413);
+  }
+  for (const word of ["", "Shared", "shared/", "toString", "ada"]) assert.equal(await ask({ url: `${to}/${word}` }), 404, word);
   assert.equal(await ask({ authorization: signed().replace(/^vapid (t=[^,]+), (k=.+)$/, "vapid $2, $1") }), 201, "in either order");
   for (const [what, status, how] of [
     ["another place", 404, { url: `${f.origin}/2/${to.split("/1/")[1]}` }], ["no address", 404, { url: `${f.origin}/1/short` }], ["looking", 405, { method: "GET" }], ["without a time to live", 400, { ttl: "" }],

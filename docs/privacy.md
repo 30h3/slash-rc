@@ -95,7 +95,7 @@ The app's page says what it learns beyond that, and which rights the bot has: [S
 
 ## Notifications
 
-They always say the same: "A session needs your attention." They go from your computer to the push service of your phone's browser
+They say "A session needs your attention.", or, once people share with each other, "Someone shared a session with you." or "Someone suggested something for a session.", and never who or what. They go from your computer to the push service of your phone's browser
 (Apple, Google, Mozilla or Microsoft), which learns that something was sent to that browser, when, and from which address. Off
 until you turn them on. A chat app sends its own, and its page says what is in them.
 
@@ -128,7 +128,7 @@ applies, and the table above says what that relay learns.
 | | What it handles | Until |
 |---|---|---|
 | **The relay** | Both internet addresses, the time, the amount of data, and random names for the computer and the phone. It can't read what it passes along | You disconnect. Until midnight, UTC, it remembers how much has gone through for your account, your computer and your network that day, in memory only, so that nobody takes more than a share |
-| **Your account** | You sign in with GitHub, which tells the service your number and your name there, or in the iPhone app with Apple, which tells it only a number that stands for you. It keeps these, a key and two dates for each of your computers, and the days on which you signed up, signed in and last used it. No email address, no name of a computer, no internet address, nothing about a session. While you let in a new phone by the number that it shows, the service passes on what your two devices say to each other. It can't read that, and deletes it once the phone is in, after 20 minutes in any case | You delete it, at [account.slash-rc.ai](https://account.slash-rc.ai), or haven't used it for a year. [Every line of it](accounts.md#what-is-kept) |
+| **Your account** | You sign in with GitHub, which tells the service your number and your name there, or in the iPhone app with Apple, which tells it only a number that stands for you. It keeps these, a key and two dates for each of your computers, and the days on which you signed up, signed in and last used it. Only if you want to share with other people: the user name that you pick, whom you are connected with and since when, whom you have asked, who has asked you, and whom you have blocked. Not what you share. No email address, no name of a computer, no internet address, nothing about a session. While you let in a new phone by the number that it shows, the service passes on what your two devices say to each other. It can't read that, and deletes it once the phone is in, after 20 minutes in any case | You delete it, at [account.slash-rc.ai](https://account.slash-rc.ai), or haven't used it for a year. A fingerprint of your user name stays for 90 days after that, without you, so that nobody passes for you. [Every line of it](accounts.md#what-is-kept) |
 | **The app**, at app.slash-rc.ai | Nothing. It's the same files for everybody, and what your phone keeps is [above](#on-your-phone) | |
 
 Cloudflare stands in front of it, and runs the account and its database. It sees the internet addresses and what is asked for, keeps logs of its own for up

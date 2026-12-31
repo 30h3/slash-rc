@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { publicKey, readInvite } from "../../relay/src/admission.mjs";
 import { claimOf, readCode, writeCode } from "../../web/pair-code.js";
 import { LOGO, build } from "../build.mjs";
-import { APPLE, Browser, Computer, D1, DAY, RELAY_KEY, household, service, sleep } from "./support.mjs";
+import { APPLE, Browser, Computer, D1, DAY, RELAY_KEY, connect, household, known, service, sleep } from "./support.mjs";
 
 const at = (file) => fileURLToPath(new URL(file, import.meta.url)), wrangler = at("../../site/cloudflare/node_modules/.bin/wrangler");
 if (!fs.existsSync(wrangler)) { console.error("wrangler is missing: npm ci --prefix site/cloudflare"); process.exit(1); }
@@ -124,7 +124,7 @@ try {
     await sleep(300);
     const [left] = rows("SELECT gone, until FROM doors");
     assert.ok(left.gone === 1 && left.until <= Date.now() / 1000 + 61, "a minute, for the last word");
-    assert.deepEqual((await computer.ask("look")).json, { doors: [] });
+    assert.deepEqual((await computer.ask("look")).json, { doors: [], handle: null, guests: [] });
   });
   await step("whoever waits hears what is new within a second, or after 25 that there is nothing", async () => {
     const door = "d".repeat(22), visit = "v".repeat(22), talk = (wait, have = []) => phone.ask("POST", "/v1/doors/talk", { door, say: [], have, wait });
@@ -173,13 +173,36 @@ try {
     const c = new Browser(s), own = s.phone(), { from } = s;
     s.from = "192.0.2.77"; // another address, because there are six ways back a minute for each
     assert.match((await c.open("/")).text, /<img src="\/apple-white\.svg" alt=""><\/picture>Continue with Apple<\/a>/);
-    assert.match((await c.signIn("/", null, "apple")).text, /Signed in with Apple as <b>[a-z]+-[a-z]+<\/b>\./);
+    assert.equal((await c.signIn("/", null, "apple")).title, "Pick a user name");
+    assert.match((await c.open("/")).text, /Signed in with Apple as <b>[a-z]+-[a-z]+<\/b>\./);
     const { name, by, computers } = (await own.signInByApple()).json;
     assert.deepEqual([rows("SELECT name FROM people WHERE by = 'apple'"), by, computers], [[{ name }], "apple", 0]);
     s.apple.lies = { nonce: "another" };
     assert.equal((await new Browser(s).signIn("/", null, "apple")).title, "That didn’t work");
     assert.match((await c.press("/delete")).text, /Apple still lists slash-rc/);
     s.from = from;
+  });
+  await step("user names, two people who connect, and a guest whose number is typed at the owner's computer", async () => {
+    const { from } = s, person = s.github.person;
+    s.from = "192.0.2.79";
+    const ada = await known(s, "ada", 1), bob = await known(s, "bob", 2), guest = { of: "ada", as: "bob" }, app = s.webApp();
+    assert.equal((await bob.phone.ask("POST", "/v1/handle", { handle: "ada" })).code, "soon");
+    assert.equal((await phone.ask("POST", "/v1/handle", { handle: "ada" })).code, "taken");
+    assert.equal((await bob.phone.ask("POST", "/v1/doors", { door: "x".repeat(22), ...guest })).code, "person");
+    await connect(ada, bob);
+    const [{ id }] = (await ada.people()).people;
+    assert.deepEqual((await bob.computer.ask("people")).json.people.map((one) => [one.id, one.name]), [[id, "ada"]]);
+    await app.signIn({ id: 2, login: "bob-there" });
+    let number;
+    const shown = new Promise((done) => { app.shows = done; }), door = app.account.door({ name: "iPad", guest, onNumber: (n) => { number ??= n; app.shows(); } }), into = door.stand();
+    await shown;
+    const got = await ada.computer.opener({ guest }).letIn(number, async (_, more) => more({ codes: ["https://app.example.invalid/#c=1.x.y"] }));
+    assert.deepEqual([got, (await into).codes], [{ name: "iPad", got: 1, guest: { id, as: "bob" } }, ["#c=1.x.y"]]);
+    assert.equal(await ada.about("block", "bob"), "done");
+    assert.deepEqual([(await bob.people()).people, await bob.about("ask", "ada"), (await ada.people()).asks], [[], "asked", []]);
+    for (const one of [ada, bob]) assert.equal((await one.phone.ask("DELETE", "/v1/me")).status, 204);
+    assert.deepEqual(rows("SELECT (SELECT count(*) FROM requests) + (SELECT count(*) FROM connected) + (SELECT count(*) FROM blocked) AS n, (SELECT count(*) FROM handles WHERE person IS NULL AND until IS NOT NULL) AS names"), [{ n: 0, names: 2 }]);
+    Object.assign(s, { from }); s.github.person = person;
   });
   await step("of two at once only one gets a claim", async () => {
     s.from = "192.0.2.78"; // each address has 60 requests a minute

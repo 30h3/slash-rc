@@ -172,7 +172,7 @@ test("the app gets a code that only it can use, once, and within a minute", asyn
   const s = service(), phone = s.phone();
   const res = await phone.signIn();
   assert.deepEqual([res.status, res.json.name, res.json.by], [200, "octocat", "github"]);
-  assert.deepEqual((await phone.ask("GET", "/v1/me")).json, { name: "octocat", by: "github", until: null, computers: 0 });
+  assert.deepEqual((await phone.ask("GET", "/v1/me")).json, { name: "octocat", by: "github", handle: null, next: null, until: null, computers: 0 });
 
   const used = await phone.code();
   assert.equal((await s.api("POST", "/v1/signin", used)).status, 200);
@@ -261,7 +261,7 @@ test("the web app signs in by its own page, for as long as it is used within 180
   const at = new URL(await app.goes());
   assert.equal(at.origin + at.pathname + at.search, WEB_APP, "nothing of it is in what a server would see");
   assert.deepEqual(await app.account.finish(at.hash), { name: "octocat", by: "github", computers: 1, why: "" });
-  assert.deepEqual(await app.account.me(), { name: "octocat", by: "github", until: null, computers: 1 });
+  assert.deepEqual(await app.account.me(), { name: "octocat", by: "github", handle: null, next: null, until: null, computers: 1 });
   assert.deepEqual(s.db.rows("SELECT what FROM signins ORDER BY what").map((one) => one.what), ["app", "ios"]);
   assert.equal(app.window.cookies["__Host-in"], undefined, "the window that it went through isn't signed in");
   assert.match((await b.signIn("/")).text, /<b>The web app<\/b>/);

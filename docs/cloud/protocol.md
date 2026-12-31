@@ -308,7 +308,7 @@ the web app `signin` to what it says. A computer signs `look` and `visits`, [as 
 | `doors` | `{ door }` | 204. The phone waits there now, and at no other door. Saying it twice changes nothing, the ten minutes neither · 404 `door`: somebody else has one with that name |
 | `doors/talk` | `{ door, say: [[visit, n, text]], have: [[visit, n]], wait }` | `{ said: [[visit, text]] }`, on every visit there · 404 `door`: it isn't there any more · 409 `elsewhere`: with this same sign-in somebody waits at another one |
 | `doors/leave` | `{ door, say? }` | 204. The door is gone. With a last word it stays for a minute, for the device that this is for, and nobody new comes to it |
-| `look` | `{}` | `{ doors: [door] }`, where others wait in this account, the newest first, three at most |
+| `look` | `{}` | `{ doors: [door] }`, where others wait in this account, the newest first, three at most. Also `handle` and `guests`: [a guest's door](#a-guests-door) |
 | `visits` | `{ say: [[door, visit, n, text]], have: [[door, visit, n]], wait }` | `{ said: [[visit, text]], gone: [visit], full: [visit] }`, on the visits in `have`. `gone`: the door isn't there any more, and nothing is left to hear. `full`: three others had come before |
 
 - **`say`**: `n` is how many texts this end has said on this visit before, 0 to 7. The service takes one only if it has exactly as many from this end. So
@@ -359,6 +359,47 @@ let it in.
 Such a code is good for one phone and 3 minutes, and a computer has one at a time. **A computer that lets a phone in by itself says that it is in only once the two have
 paired**, and not when the phone has the code. If anything goes wrong after the code was made, the computer withdraws it, because the phone may have it all the
 same; one that is just getting its keys has 5 seconds more. A code that was on the computer's screen is over once a phone is let in this way.
+
+#### A guest's door
+
+A phone can also wait at the door of somebody else with whom its person is [connected](../accounts.md#user-names-and-people). The owner of the computers types
+its number, and it comes in as a guest. `of` is the owner's user name and `as` the guest's, both in lower case and without `@`. Everything is as above, but for
+this:
+
+| | One's own phone | A guest's |
+|---|---|---|
+| In `text`, and the salt of `ka` and `kb` | `slash-rc door v1` | `slash-rc guest door v1` |
+| In `text` behind it | 0x00 ‖ `host` | 0x00 ‖ `host` ‖ 0x00 ‖ `of` ‖ 0x00 ‖ `as` |
+| The device's first text | `0x01 ‖ Ya` | `0x02 ‖ Ya` |
+| `doors` | `{ door }` | `{ door, of, as }` · 409 `handle`: this account isn't called `as` (any more) · 404 `person`: it isn't connected with `of`, whatever the reason |
+| `look` | `doors` | `guests: [[door, as, id]]`, and `handle`, what the device's own account is called |
+
+So the two agree on a key only if both take it for the same kind of door, with the same two people. If the service passes a guest's door off as one's own, or
+says that it is somebody else's, the right number is as good as a wrong one. The first byte only saves the time: a phone gives no answer to the other kind.
+
+**That holds as long as neither end takes the names from what the service says about a door.**
+
+- **The phone** has `of` from its person, who chose whom to visit, and `as` is what its own account is called. It shows both beside the number.
+- **At the device** the person says whose number it is, and then types it. `of` is what its own account is called, as it shows that. If `handle` is something
+  else, it stops (`renamed`).
+- **A number is tried only at the kind of door that it was typed for**, at a guest's one only at the door with that `as`, and at one door at most. With the
+  three visits that the phone lets come, that is four guesses in a million for each number.
+- **What a code lets its phone do is settled at the computer that makes it**, and not by what the phone says when it comes. For a guest's door only codes for a
+  guest are made.
+
+`id` is what the service calls the connection between the two people. It stays when one of them takes another user name, and isn't part of the exchange: it
+is the service's word, and no more.
+
+The door is over (404 `door`) once the two aren't connected any more or one of them has a new name. Of one guest there is one door at a time at each owner. It
+takes no place of the owner's own phones. Only devices of the owner's account can come to it.
+[`guest-door-vectors.json`](../../test/fixtures/guest-door-vectors.json) has whole conversations, right and wrong ones.
+
+What goes wrong is called the same, with sentences of its own, `atGuestDoor` in [`web/guest.js`](../../web/guest.js). `two` can't happen. Two more can:
+
+| At a guest's door | |
+|---|---|
+| `renamed` | Either end: its own account is called something else now |
+| `stranger` | The phone: the two people aren't connected |
 
 #### What went wrong
 

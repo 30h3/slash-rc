@@ -6,8 +6,8 @@
 // D1 shows its queries to whoever runs it, without the values in them. So every value is bound, and none is ever part of a query's text.
 import { randomId } from "../../web/encode.js";
 
-export const MOST = { computers: 20, signins: 10, claims: 10, doors: 3, visits: 3, says: 8 }; // for each person; and for a door, and for each side of a visit. The two ends allow no more either: web/door.js
-export const DAYS = { web: 30, app: 180, unused: 365 }; // a browser's sign-in lasts that long, an app's as long as it is used within that; a computer and an account go after a year without use
+export const MOST = { computers: 20, signins: 10, claims: 10, doors: 3, visits: 3, says: 8, asked: 20, people: 50 }; // for each person; and for a door, and for each side of a visit. The two ends allow no more either: web/door.js
+export const DAYS = { web: 30, app: 180, unused: 365, name: 7, freed: 90, asked: 30 }; // a browser's sign-in lasts that long, an app's as long as it is used within that; a computer and an account go after a year without use; between two user names; until others can have one that was given up; a request
 export const DAY = 86400;
 const SOON = 600; // seconds that a claim and a door are good for
 
@@ -24,20 +24,39 @@ const COMES_IN = (key, person, from) => `INSERT INTO computers (key, person, sin
   RETURNING person`;
 
 const ITS = "(SELECT count(*) FROM computers WHERE person = people.id) AS computers";
-const THEIRS = "SELECT id, ticket, until, name, by, min(computers.last, people.last) AS last FROM computers, people WHERE key = :key AND people.id = person";
+const THEIRS = "SELECT people.id, ticket, until, name, handle, by, min(computers.last, people.last) AS last FROM computers, people WHERE key = :key AND people.id = person";
 
 // The newest stay, first of all the one that has just been made.
 const OLDEST_GO = (table, which, order, most) => `DELETE FROM ${table} WHERE ${which} AND hash NOT IN (SELECT hash FROM ${table} WHERE ${which} ORDER BY hash = :fresh DESC, ${order} LIMIT ${most})`;
 
+const named = ([people, asks, asked, blocked]) => ({ people, asks, asked, blocked });
+
 // At the door. Who asks: a phone by its sign-in, or a computer by its key. Its own row, and whose account that is.
-const WHOSE = ({ token }) => (token ? APP : "SELECT person FROM computers WHERE key = :key");
+const WHOSE = ({ token, web }) => (web ? WEB : token ? APP : "SELECT person FROM computers WHERE key = :key");
 const ME = ({ token }) => (token ? `${APP.replace("person", "person, last")}` : "SELECT person, last FROM computers WHERE key = :key");
 const OPEN = "id = :door AND until > :sec AND gone = 0", MINE = `${OPEN} AND signin = :token`;
-// A door of the same account. Nobody comes to their own.
-const THEIRS_TOO = (who) => `(SELECT person FROM signins WHERE hash = doors.signin) = (${WHOSE(who)})${who.token ? " AND signin <> :token" : ""}`;
+// A door of the same account, or a guest's at this one. Nobody comes to their own.
+const THEIRS_TOO = (who) => `coalesce(owner, (SELECT person FROM signins WHERE hash = doors.signin)) = (${WHOSE(who)})${who.token ? " AND signin <> :token" : ""}`;
 // Where a visit stands in a door's row. What one side says there counts once and in its order, whatever is sent twice or too early.
 const at = (visit) => `$."${visit}"`;
 const SAYS = (side, where) => `UPDATE doors SET news = news + 1, visits = json_insert(visits, :at || '.${side}[#]', :text) WHERE ${where} AND json_array_length(visits, :at || '.${side}') = :n`;
+
+// People. In what follows `me` is a query for whoever asks, and :name the other one's user name as it is now.
+const THEM = "SELECT id FROM people WHERE handle = :name";
+const IS_CONNECTED = (me) => `EXISTS (SELECT 1 FROM connected WHERE person = (${me}) AND other = (${THEM}))`, THEY_ASKED = (me) => `EXISTS (SELECT 1 FROM requests WHERE person = (${THEM}) AND other = (${me}))`;
+const PEOPLE_OF = (whom) => `(SELECT count(*) FROM connected WHERE person = (${whom}))`, HAS_ASKED = (me) => `(SELECT count(*) FROM requests WHERE person = (${me}) AND name <> :name)`;
+// Both have said yes by now, if the other one has asked. There has to be room at both.
+const CONNECT = (me, when) => [`INSERT INTO connected (person, other, id, since) SELECT p.a, p.b, :id, :day FROM (SELECT (${me}) AS a, (${THEM}) AS b UNION ALL SELECT (${THEM}), (${me})) AS p
+    WHERE ${THEY_ASKED(me)} AND ${PEOPLE_OF(me)} < ${MOST.people} AND ${PEOPLE_OF(THEM)} < ${MOST.people} AND ${when} ON CONFLICT (person, other) DO NOTHING`,
+  `DELETE FROM requests WHERE person = (${me}) AND (other = (${THEM}) OR name = :name) AND ${IS_CONNECTED(me)}`,
+  `DELETE FROM requests WHERE person = (${THEM}) AND (other = (${me}) OR name = (SELECT handle FROM people WHERE id = (${me}))) AND ${IS_CONNECTED(me)}`];
+// The guests' doors between these two, whoever is whose guest.
+const NO_DOORS = (me, when) => `DELETE FROM doors WHERE ((owner = (${me}) AND signin IN (SELECT hash FROM signins WHERE person = (${THEM}))) OR (owner = (${THEM}) AND signin IN (SELECT hash FROM signins WHERE person = (${me})))) AND ${when}`;
+const APART = (me, when) => `DELETE FROM connected WHERE ((person = (${me}) AND other = (${THEM})) OR (person = (${THEM}) AND other = (${me}))) AND ${when}`;
+const LISTS = (me) => [`SELECT connected.id, handle AS name, connected.since FROM connected, people WHERE person = (${me}) AND people.id = other ORDER BY handle`,
+  `SELECT handle AS name, max(requests.since) AS since FROM requests, people WHERE other = (${me}) AND people.id = person GROUP BY person ORDER BY since DESC, handle LIMIT ${MOST.people}`,
+  `SELECT name, since FROM requests WHERE person = (${me}) ORDER BY since DESC, name`,
+  `SELECT name, since FROM blocked WHERE person = (${me}) ORDER BY since DESC, name`];
 
 export class Store {
   constructor(db, sec) {
@@ -70,16 +89,18 @@ export class Store {
   // ---------- signing in ----------
 
   // Somebody came back from GitHub or Apple. They get a sign-in for this browser, or a code that an app turns into one. The state they came with is noted
-  // as used: a second time that is refused, and with it everything else here. ticket: see ticketFor in keys.mjs. what: ios or app, for a code.
+  // as used: a second time that is refused, and with it everything else here. Gives whether they are new here. ticket: see ticketFor in keys.mjs. what: ios or app, for a code.
   async signIn({ state, until, by, who, name, ticket, token = null, old = null, code = null, what = "", challenge = "" }) {
     const values = { state, until, by, who, name, id: randomId(), ticket, old, token, fresh: token, code, data: `${what} ${challenge}`, soon: this.sec + 60 };
-    await this.all(values,
+    const [, before] = await this.all(values,
       "INSERT INTO once (hash, what, until) VALUES (:state, 'state', :until)",
+      PERSON,
       "INSERT INTO people (id, by, who, name, ticket, since, last) VALUES (:id, :by, :who, :name, :ticket, :day, :day) ON CONFLICT (by, who) DO UPDATE SET name = excluded.name, last = excluded.last",
       token && old && "DELETE FROM signins WHERE hash = :old AND what = 'web'",
       token && `INSERT INTO signins (hash, person, what, since, last) VALUES (:token, (${PERSON}), 'web', :day, :day)`,
       token && OLDEST_GO("signins", `person = (${PERSON})`, "last DESC, since DESC", MOST.signins),
       code && `INSERT INTO once (hash, what, person, data, until) VALUES (:code, 'code', (${PERSON}), :data, :soon)`);
+    return !before.length;
   }
 
   // An app's code becomes its sign-in, if the app is the one that it was made for. It's used up either way. old: a sign-in that the app had before, whoever's
@@ -91,7 +112,7 @@ export class Store {
       old && "DELETE FROM signins WHERE hash = :old AND what <> 'web' AND EXISTS (SELECT 1 FROM signins WHERE hash = :token)",
       OLDEST_GO("signins", mine, "last DESC, since DESC", MOST.signins),
       "UPDATE people SET last = :day WHERE id = (SELECT person FROM signins WHERE hash = :token)",
-      `SELECT name, by, ${ITS} FROM people WHERE id = (SELECT person FROM signins WHERE hash = :token)`,
+      `SELECT name, by, handle, ${ITS} FROM people WHERE id = (SELECT person FROM signins WHERE hash = :token)`,
       "DELETE FROM once WHERE hash = :code AND what = 'code'")).slice(-2);
     return who[0] || null;
   }
@@ -109,10 +130,10 @@ export class Store {
   }
 
   async account(token) {
-    const [[me], computers, signins] = await this.all({ token }, `SELECT * FROM people WHERE id = (${WEB})`,
+    const [[me], computers, signins, ...lists] = await this.all({ token }, `SELECT * FROM people WHERE id = (${WEB})`,
       `SELECT key, since, last FROM computers WHERE person = (${WEB}) ORDER BY since DESC, key`,
-      `SELECT what, since, last, hash = :token AS here FROM signins WHERE person = (${WEB}) AND ((what = 'web' AND since > :webs) OR (what <> 'web' AND last > :apps)) ORDER BY here DESC, last DESC, since DESC, hash`);
-    return me ? { ...me, computers, signins } : null;
+      `SELECT what, since, last, hash = :token AS here FROM signins WHERE person = (${WEB}) AND ((what = 'web' AND since > :webs) OR (what <> 'web' AND last > :apps)) ORDER BY here DESC, last DESC, since DESC, hash`, ...LISTS(WEB));
+    return me ? { ...me, computers, signins, ...named(lists) } : null;
   }
 
   // Signing out also ends what was begun with that sign-in: a claim that somebody else holds would be good for ten more minutes.
@@ -130,8 +151,77 @@ export class Store {
   // Everything that belongs to somebody hangs on this one row, and goes with it (ON DELETE CASCADE). The web app can't ask for this, so its sign-in is no
   // good for it.
   async forget(token, what) {
-    const [gone] = await this.all({ token }, `DELETE FROM people WHERE id = (${what === "web" ? WEB : IOS}) RETURNING by`);
+    const me = what === "web" ? WEB : IOS;
+    const [, gone] = await this.all({ token }, `UPDATE handles SET until = :day + ${DAYS.freed} WHERE person = (${me}) AND until IS NULL`, `DELETE FROM people WHERE id = (${me}) RETURNING by`);
     return gone[0] || null;
+  }
+
+  // ---------- user names and people ----------
+
+  // `who` is { token, web: true } on a page, { token } in an app and { key } for a computer. What comes in the end looks the same whether somebody did it now or
+  // just before, so all of it can be asked again.
+
+  // Takes a user name, if it's free: whether that is so is in `free` for the reserved ones, and otherwise in here. mark: its fingerprint (markOf in keys.mjs).
+  // Gives { next }, the first day on which it can be changed again, or { no }: "signin", "taken", or "soon" with `next`.
+  async takeHandle(who, { handle, mark, free }) {
+    const me = WHOSE(who), other = "handle IS NOT :handle", got = `EXISTS (SELECT 1 FROM handles WHERE hash = :mark AND person = (${me}) AND until IS NULL)`, now = `EXISTS (SELECT 1 FROM people WHERE id = (${me}) AND ${other}) AND ${got}`;
+    const all = await this.all({ ...who, handle, mark, free: free ? 1 : 0 }, `SELECT handle, named FROM people WHERE id = (${me})`,
+      "DELETE FROM handles WHERE hash = :mark AND until <= :day",
+      `INSERT INTO handles (hash, person) SELECT :mark, id FROM people WHERE id = (${me}) AND ${other} AND (named IS NULL OR named <= :day - ${DAYS.name}) AND :free = 1 AND NOT EXISTS (SELECT 1 FROM people WHERE handle = :handle)
+        ON CONFLICT (hash) DO UPDATE SET until = NULL WHERE person = excluded.person`,
+      `UPDATE handles SET until = :day + ${DAYS.freed} WHERE person = (${me}) AND hash <> :mark AND until IS NULL AND ${got}`,
+      `DELETE FROM doors WHERE owner IS NOT NULL AND (owner = (${me}) OR signin IN (SELECT hash FROM signins WHERE person = (${me}))) AND ${now}`,
+      `UPDATE people SET handle = :handle, named = :day WHERE id = (${me}) AND ${other} AND ${got}`,
+      `SELECT handle, named FROM people WHERE id = (${me})`), [before] = all[0], [after] = all.at(-1);
+    if (!after) return { no: "signin" };
+    if (after.handle === handle) return { next: after.named + DAYS.name };
+    return before.named !== null && before.named > this.day - DAYS.name ? { no: "soon", next: before.named + DAYS.name } : { no: "taken" };
+  }
+
+  // Everybody whom this person has to do with, by their user names: { handle, people, asks, asked, blocked }. A computer hears only of the first two.
+  async people(who) {
+    const me = WHOSE(who), [[mine], ...lists] = await this.all(who, `SELECT handle FROM people WHERE id = (${me})`, ...LISTS(me).slice(0, who.key ? 1 : 4));
+    return mine ? { ...mine, ...named(lists) } : null;
+  }
+
+  // Asks for a connection: { is }, "connected" if the other one had asked before, and otherwise "asked", whatever becomes of it. Or { no, of }.
+  async askFor(who, name) {
+    const me = WHOSE(who), can = `EXISTS (SELECT 1 FROM people WHERE id = (${me}) AND handle <> :name) AND ${PEOPLE_OF(me)} < ${MOST.people} AND ${HAS_ASKED(me)} < ${MOST.asked}`;
+    const all = await this.all({ ...who, name, id: randomId(16) }, `SELECT handle, ${PEOPLE_OF(me)} AS people, ${HAS_ASKED(me)} AS asked FROM people WHERE id = (${me})`,
+      `DELETE FROM blocked WHERE person = (${me}) AND other = (${THEM}) AND ${can}`,
+      ...CONNECT(me, can),
+      `INSERT INTO requests (person, name, other, since) SELECT (${me}), :name, (${THEM} AND NOT EXISTS (SELECT 1 FROM blocked WHERE person = people.id AND other = (${me}))), :day WHERE ${can} AND NOT ${IS_CONNECTED(me)}
+        ON CONFLICT (person, name) DO UPDATE SET other = excluded.other WHERE no = 0 AND other IS NULL`,
+      `SELECT ${IS_CONNECTED(me)} AS connected`), [mine] = all[0];
+    if (!mine) return { no: "signin" };
+    if (!mine.handle) return { no: "handle" };
+    if (mine.handle === name) return { no: "self" };
+    if (all.at(-1)[0].connected) return { is: "connected" };
+    return mine.asked >= MOST.asked ? { no: "many", of: "asked" } : mine.people >= MOST.people ? { no: "many", of: "people" } : { is: "asked" };
+  }
+
+  // Yes to somebody who asked. Nothing if they are connected then, or { no, of }.
+  async accept(who, name) {
+    const me = WHOSE(who), all = await this.all({ ...who, name, id: randomId(16) }, `SELECT ${PEOPLE_OF(me)} AS people, ${THEY_ASKED(me)} AS asked FROM people WHERE id = (${me})`, ...CONNECT(me, "true"), `SELECT ${IS_CONNECTED(me)} AS connected`), [mine] = all[0];
+    if (!mine) return { no: "signin" };
+    if (all.at(-1)[0].connected) return {};
+    return !mine.asked ? { no: "person" } : { no: "many", of: mine.people >= MOST.people ? "people" : "theirs" };
+  }
+
+  // The rest of what somebody can do about somebody else. Each is done once and for all, so a second time changes nothing.
+  async about(who, what, name) {
+    const me = WHOSE(who), are = `EXISTS (SELECT 1 FROM blocked WHERE person = (${me}) AND other = (${THEM}))`;
+    const DO = {
+      cancel: [`DELETE FROM requests WHERE person = (${me}) AND name = :name`],
+      decline: [`UPDATE requests SET other = NULL, no = 1 WHERE person = (${THEM}) AND other = (${me})`],
+      end: [NO_DOORS(me, "true"), APART(me, "true")],
+      block: [`INSERT INTO blocked (person, other, name, since) SELECT (${me}), (${THEM}), :name, :day WHERE ${IS_CONNECTED(me)} OR ${THEY_ASKED(me)} ON CONFLICT (person, other) DO NOTHING`,
+        NO_DOORS(me, are), APART(me, are), `UPDATE requests SET other = NULL WHERE person = (${THEM}) AND other = (${me}) AND ${are}`, `DELETE FROM requests WHERE person = (${me}) AND other = (${THEM}) AND ${are}`],
+      unblock: [`DELETE FROM blocked WHERE person = (${me}) AND name = :name`],
+    };
+    const all = await this.all({ ...who, name }, me, ...DO[what], `SELECT ${are} AS blocked`);
+    if (!all[0].length) return { no: "signin" };
+    return what === "block" && !all.at(-1)[0].blocked ? { no: "person" } : {};
   }
 
   // ---------- computers ----------
@@ -174,7 +264,7 @@ export class Store {
   async link(ask, key, token) {
     const [used, [whose], [me]] = await this.all({ ask, key, token: token || "" }, "SELECT 1 FROM once WHERE hash = :ask AND what = 'ask'",
       "SELECT person FROM computers WHERE key = :key",
-      `SELECT people.id, people.by, people.name, ${ITS} FROM signins, people WHERE hash = :token AND what = 'web' AND signins.since > :webs AND people.id = signins.person`);
+      `SELECT people.id, people.by, people.name, handle, ${ITS} FROM signins, people WHERE hash = :token AND what = 'web' AND signins.since > :webs AND people.id = signins.person`);
     return { used: used.length > 0, whose: whose?.person ?? null, me: me || null };
   }
 
@@ -237,13 +327,26 @@ export class Store {
     return me || null;
   }
 
+  // A guest waits at somebody else's door, and there is one for each of them. of: the user name of whoever that is. as: the guest's own, as their phone believes it to
+  // be. Whether it stands there now: {}, or { no }: "door", "handle" if the guest is called something else, or "person" if these two aren't connected.
+  async standAsGuest(token, door, { of, as }) {
+    const me = `(${APP})`, owner = `(SELECT other FROM connected, people WHERE person = ${me} AND people.id = other AND handle = :of AND EXISTS (SELECT 1 FROM people WHERE id = ${me} AND handle = :as))`;
+    const [[mine], [there], , , , stands] = await this.all({ token, door, of, as, until: this.sec + SOON }, `SELECT handle FROM people WHERE id = ${me}`, `SELECT ${owner} AS owner`,
+      `DELETE FROM doors WHERE signin = :token AND id <> :door AND ${owner} IS NOT NULL`,
+      `INSERT INTO doors (id, signin, until, owner) SELECT :door, :token, :until, ${owner} WHERE ${owner} IS NOT NULL ON CONFLICT (id) DO NOTHING`,
+      `DELETE FROM doors WHERE owner = ${owner} AND id <> :door AND gone = 0 AND signin IN (SELECT hash FROM signins WHERE person = ${me}) AND EXISTS (SELECT 1 FROM doors WHERE ${MINE})`,
+      `SELECT 1 FROM doors WHERE ${MINE} AND owner = ${owner}`);
+    if (stands.length) return {};
+    return { no: mine?.handle !== as ? "handle" : there.owner === null ? "person" : "door" };
+  }
+
   // Of an account's doors the newest stay. A phone that says the same twice stands at the same one. Whether it stands there now.
   async stand(token, door) {
     const [, , , mine] = await this.all({ token, door, fresh: door, until: this.sec + SOON },
       "DELETE FROM doors WHERE signin = :token AND id <> :door",
       `INSERT INTO doors (id, signin, until) SELECT :door, :token, :until FROM (${APP}) AS s WHERE true ON CONFLICT (id) DO NOTHING`,
-      `DELETE FROM doors WHERE id IN (SELECT doors.id FROM signins CROSS JOIN doors ON signin = hash WHERE person = (${APP}) AND gone = 0 ORDER BY doors.id = :fresh DESC, until DESC LIMIT -1 OFFSET ${MOST.doors})`,
-      `SELECT 1 FROM doors WHERE ${MINE}`);
+      `DELETE FROM doors WHERE id IN (SELECT doors.id FROM signins CROSS JOIN doors ON signin = hash WHERE person = (${APP}) AND owner IS NULL AND gone = 0 ORDER BY doors.id = :fresh DESC, until DESC LIMIT -1 OFFSET ${MOST.doors})`,
+      `SELECT 1 FROM doors WHERE ${MINE} AND owner IS NULL`);
     return mine.length > 0;
   }
 
@@ -270,10 +373,12 @@ export class Store {
     return this.all({ token, door, soon: this.sec + 60 }, ...say.map(([visit, n, text]) => [SAYS("door", MINE), { at: at(visit), n, text }]), `UPDATE doors SET gone = 1, news = news + 1, until = min(until, :soon) WHERE ${mine}`);
   }
 
-  // The doors of the account, but not one's own, the newest first.
+  // The doors of the account, but not one's own, the newest first, and beside them the guests' doors at it: [door, whose, the id of that connection].
   async doors(who) {
-    const [doors] = await this.all(who, `SELECT doors.id FROM signins CROSS JOIN doors ON signin = hash WHERE person = (${WHOSE(who)}) AND until > :sec AND gone = 0${who.token ? " AND hash <> :token" : ""} ORDER BY until DESC, doors.id LIMIT ${MOST.doors}`);
-    return doors.map((one) => one.id);
+    const [doors, guests, [mine]] = await this.all(who, `SELECT doors.id FROM signins CROSS JOIN doors ON signin = hash WHERE person = (${WHOSE(who)}) AND owner IS NULL AND until > :sec AND gone = 0${who.token ? " AND hash <> :token" : ""} ORDER BY until DESC, doors.id LIMIT ${MOST.doors}`,
+      `SELECT doors.id, handle, connected.id AS connection FROM doors, signins, connected, people WHERE owner = (${WHOSE(who)}) AND doors.until > :sec AND gone = 0 AND hash = signin AND connected.person = owner AND other = signins.person AND people.id = other ORDER BY doors.until DESC, doors.id`,
+      `SELECT handle FROM people WHERE id = (${WHOSE(who)})`);
+    return { doors: doors.map((one) => one.id), handle: mine?.handle ?? null, guests: guests.map((one) => [one.id, one.handle, one.connection]) };
   }
 
   // What a device says on its visits, and what is new for it there. say: [door, visit, n, text]. What it says first makes the visit, if there is such a door
@@ -305,6 +410,9 @@ export class Store {
     return this.all({ year: this.day - DAYS.unused }, once, doors,
       "DELETE FROM signins WHERE (what = 'web' AND since <= :webs) OR last <= :apps",
       "DELETE FROM computers WHERE last <= :year",
-      "DELETE FROM people WHERE last <= :year AND (until IS NULL OR until < :day)");
+      "DELETE FROM people WHERE last <= :year AND (until IS NULL OR until < :day)",
+      `UPDATE handles SET until = :day + ${DAYS.freed} WHERE person IS NULL AND until IS NULL`,
+      "DELETE FROM handles WHERE until <= :day",
+      `DELETE FROM requests WHERE since <= :day - ${DAYS.asked}`);
   }
 }

@@ -8,9 +8,11 @@
 import { isKey, randomId } from "../../web/encode.js";
 import { wordsOf } from "../../lib/cloud/names.mjs";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
+import { handleOf } from "../../web/guest.js";
 import { over, place } from "../../push/src/place.mjs";
 import * as pages from "./pages.mjs";
-import { isSigned, linkFor, linkOf, looksSigned, passFor, seal, ticketFor, unseal } from "./keys.mjs";
+import { isReserved } from "./handles.mjs";
+import { isSigned, linkFor, linkOf, looksSigned, markOf, passFor, seal, ticketFor, unseal } from "./keys.mjs";
 import { PROVIDERS, Trouble, offered, read, switchedOn } from "./providers.mjs";
 import { DAY, DAYS, MOST, Store } from "./store.mjs";
 
@@ -48,7 +50,7 @@ const go = (to, ...cookies) => {
   return new Response(null, { status: 303, headers });
 };
 const cookie = (name, value, sec) => `__Host-${name}=${value}; Path=/; Max-Age=${sec}; Secure; HttpOnly; SameSite=Lax`;
-const { HOME } = pages, placeToGo = (to) => (/^\/add\/[A-Za-z0-9_-]{86}$/.test(to || "") ? to : HOME); // nowhere else, whatever a link says
+const { HOME, NAME } = pages, placeToGo = (to) => (/^\/add\/[A-Za-z0-9_-]{86}$/.test(to || "") ? to : HOME); // nowhere else, whatever a link says
 // Another website sent the browser here. Only a click in here may begin what has a button at its end.
 const cameFrom = (v) => v.request.headers.get("sec-fetch-site") || "", fromElsewhere = (v) => /^(cross|same)-site$/.test(cameFrom(v));
 // Which kind of sign-in each app gets, by its name in APPS, and that app's address.
@@ -144,8 +146,8 @@ async function comeBack(v, by) {
       await v.store.signIn({ ...used, code: hash, what: KINDS[app], challenge: state.challenge });
       return toApp(v, app, { code: secret });
     }
-    await v.store.signIn({ ...used, token: hash, old: await v.here() });
-    return go(placeToGo(state.to), cookie("in", secret, DAYS.web * DAY));
+    const isNew = await v.store.signIn({ ...used, token: hash, old: await v.here() }), to = placeToGo(state.to);
+    return go(isNew && by === "apple" ? `${NAME}?${new URLSearchParams({ to })}` : to, cookie("in", secret, DAYS.web * DAY));
   } catch (err) {
     if (err instanceof No && !app) throw err;
     const kind = err instanceof No ? err.code : err instanceof Trouble ? err.kind : /once\.hash/.test(err?.message) ? "late" : "ours"; // once.hash: this state has been used
@@ -201,6 +203,42 @@ async function removeComputer(v) {
   if (token && isKey(key)) { await v.count(); await v.store.removeComputer(key, token); }
   return go(HOME);
 }
+
+// The page on which somebody picks a user name. Whoever has just signed in with Apple for the first time comes by here, and may leave it for later: we know no
+// name of theirs, and the one that we made up is an odd one. to: where they go afterwards.
+async function name(v) {
+  const token = await v.here(), to = placeToGo(v.url.searchParams.get("to"));
+  if (!token) return go(to);
+  await v.count();
+  const me = await v.store.who(token, "web");
+  return me ? page(200, pages.name(v.set, { handle: me.handle, to, next: later(v, me) })) : go(to);
+}
+
+async function takeName(v) {
+  const token = await v.here(), said = new URLSearchParams(await v.body()), typed = (said.get("handle") || "").slice(0, 100), to = placeToGo(said.get("to")), handle = handleOf(typed);
+  if (!token) return go(to);
+  await v.count();
+  const { no, next } = handle ? await take(v, { token, web: true }, handle) : { no: "bad" };
+  if (!no) return go(to);
+  const me = await v.store.who(token, "web");
+  return me ? page(no === "bad" ? 400 : 409, pages.name(v.set, { handle: me.handle, to, typed, no, next: no === "soon" ? next : null })) : go(to);
+}
+
+const take = async (v, who, handle) => v.store.takeHandle(who, { handle, mark: await markOf(v.env, handle), free: !isReserved(handle) });
+// The day from which a user name can be changed again, if that isn't today.
+const later = (v, { named }) => (named != null && named + DAYS.name > v.today ? named + DAYS.name : null);
+
+// What somebody does about somebody else, on their account's page.
+async function person(v, what) {
+  const token = await v.here(), typed = (new URLSearchParams(await v.body()).get("name") || "").slice(0, 100), name = handleOf(typed);
+  if (!token) return go(HOME);
+  await v.count();
+  const { no, of } = name ? await does(v, { token, web: true }, what, name) : { no: "bad" };
+  // A yes to a request that isn't there any more: the list shows that.
+  return !no || no === "signin" || no === "person" || (no === "bad" && what !== "ask") ? go(`${HOME}#people`) : page(no === "bad" ? 400 : 409, pages.notAsked(v.set, { typed, no, of }));
+}
+
+const does = (v, who, what, name) => (what === "ask" ? v.store.askFor(who, name) : what === "accept" ? v.store.accept(who, name) : v.store.about(who, what, name));
 
 async function askToDelete(v) {
   if (fromElsewhere(v)) return go(HOME);
@@ -285,11 +323,13 @@ async function claim(v) {
   return json(200, { ...(ours && { claim: secret }), until });
 }
 
+const dated = (day) => (day == null ? null : new Date(day * DAY * 1000).toISOString().slice(0, 10));
+
 async function me(v) {
   const token = await signedIn(v, await said(v)), me = await v.store.who(token, "app");
   if (!me) throw new No(401, "signin");
   if (me.last < v.today || me.seen < v.today) v.later(v.store.seen(token));
-  return json(200, { name: me.name, by: me.by, until: me.until == null ? null : new Date(me.until * DAY * 1000).toISOString().slice(0, 10), computers: me.computers });
+  return json(200, { name: me.name, by: me.by, handle: me.handle, next: dated(later(v, me)), until: dated(me.until), computers: me.computers });
 }
 
 async function appSignOut(v) {
@@ -302,10 +342,36 @@ async function appForget(v) {
   return json(204);
 }
 
+// ---------- user names and people ----------
+
+async function setHandle(v) {
+  const all = await said(v), token = await signedIn(v, all), handle = handleOf(all.handle);
+  if (!handle) throw new No(400, "bad");
+  const { no, next } = await take(v, { token }, handle);
+  if (no) throw no === "signin" ? new No(401, no) : new No(409, no, no === "soon" && { next: dated(next) });
+  return json(200, { handle, next: dated(next) });
+}
+
+// Everybody whom this person has to do with. A computer hears who is connected, so that it can let go of a guest who isn't any more. Nobody else is its business.
+async function people(v) {
+  const all = await said(v), isApp = v.fromApp || all.signin !== undefined || v.request.headers.has("authorization");
+  const got = await v.store.people(isApp ? { token: await signedIn(v, all) } : { key: (await signedBy(v, "people", { all })).key });
+  if (!got) throw isApp ? new No(401, "signin") : new No(404, "computer");
+  return json(200, Object.fromEntries(Object.entries(got).map(([what, list]) => [what, Array.isArray(list) ? list.map((one) => ({ ...one, since: dated(one.since) })) : list])));
+}
+
+async function aboutPerson(v, what) {
+  const all = await said(v), token = await signedIn(v, all), name = handleOf(all.name);
+  if (!name) throw new No(400, "bad");
+  const { no, of, is } = await does(v, { token }, what, name);
+  if (no) throw no === "signin" ? new No(401, no) : new No(no === "person" ? 404 : 409, no, of && { of });
+  return is ? json(200, { is }) : json(204);
+}
+
 // A pass needs nothing written down: when the database takes no more writes, it is handed out all the same, and the day isn't noted.
 async function passed(v, person, key) {
   if (person.until != null && person.until < v.today) throw new No(403, "over");
-  const res = json(200, { ...await passFor(v.env, person, v.sec), name: person.name, by: person.by });
+  const res = json(200, { ...await passFor(v.env, person, v.sec), name: person.name, by: person.by, handle: person.handle });
   if (person.last < v.today) v.later(v.store.usedComputer(key));
   return res;
 }
@@ -349,6 +415,8 @@ async function leave(v) {
 
 // ---------- at the door ----------
 
+// A guest's phone waits the same way at the door of somebody whom its person is connected with, and there only that one's devices come to it.
+//
 // A phone that is signed in and wants in waits at its account's door (web/door.js), and a device that is in already comes to it with the number that a
 // person typed there. This passes on what they say to each other. It means nothing here, and neither of them believes a word of ours: what we say
 // about doors and visits can keep somebody out, but let nobody in.
@@ -379,8 +447,14 @@ async function news(v, sec, read) {
 
 async function stand(v) {
   const all = await said(v), token = await signedIn(v, all);
-  if (!isId(all.door)) throw new No(400, "bad");
+  const { of, as } = all, asGuest = of !== undefined || as !== undefined;
+  if (!isId(all.door) || (asGuest && ![of, as].every((name) => name && handleOf(name) === name))) throw new No(400, "bad");
   await allowed(v, { token });
+  if (asGuest) {
+    const { no } = await v.store.standAsGuest(token, all.door, { of, as });
+    if (no) throw new No(no === "handle" ? 409 : 404, no);
+    return json(204);
+  }
   if (!await v.store.stand(token, all.door)) throw new No(404, "door");
   return json(204);
 }
@@ -412,7 +486,7 @@ async function whoComes(v, what, all, claim) {
 }
 
 async function look(v) {
-  return json(200, { doors: await v.store.doors(await whoComes(v, "look", await said(v))) });
+  return json(200, await v.store.doors(await whoComes(v, "look", await said(v))));
 }
 
 async function visits(v) {
@@ -430,12 +504,14 @@ async function visits(v) {
 // ---------- everything ----------
 
 const PAGE_TOO = true; // the web app's own page may ask for this as well
-const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
+const LINK = "([A-Za-z0-9_-]{86})", ABOUT = "(ask|cancel|accept|decline|end|block|unblock)", WAYS = [
   ["GET", HOME, home], ["GET", "/", () => go(HOME)], ["GET", "/in/([a-z]{1,20})", goThere], ["GET", "/in/([a-z]{1,20})/back", comeBack],
   ["GET", `/add/${LINK}`, link], ["POST", `/add/${LINK}`, yes], ["POST", `/add/${LINK}/no`, no],
   ["POST", "/signout", signOut], ["POST", "/signout/others", signOutOthers], ["POST", "/computers/remove", removeComputer],
+  ["GET", NAME, name], ["POST", NAME, takeName], ["POST", `/people/${ABOUT}`, person],
   ["GET", "/delete", askToDelete], ["POST", "/delete", forget],
   ["POST", "/v1/signin", appSignIn, PAGE_TOO], ["POST", "/v1/signin/apple", appSignInByApple], ["POST", "/v1/claims", claim, PAGE_TOO], ["GET", "/v1/me", me], ["POST", "/v1/me", me, PAGE_TOO], ["DELETE", "/v1/me", appForget], ["POST", "/v1/signout", appSignOut, PAGE_TOO],
+  ["POST", "/v1/handle", setHandle, PAGE_TOO], ["GET", "/v1/people", people], ["POST", "/v1/people", people, PAGE_TOO], ["POST", `/v1/people/${ABOUT}`, aboutPerson, PAGE_TOO],
   ["POST", "/v1/computers", addComputer], ["POST", "/v1/asks", ask], ["POST", "/v1/pass", pass], ["POST", "/v1/leave", leave],
   ["POST", "/v1/doors", stand, PAGE_TOO], ["POST", "/v1/doors/talk", talk, PAGE_TOO], ["POST", "/v1/doors/leave", leaveDoor, PAGE_TOO], ["POST", "/v1/look", look, PAGE_TOO], ["POST", "/v1/visits", visits, PAGE_TOO],
 ].map(([method, path, ...rest]) => [method, new RegExp(`^${path}$`), ...rest]);

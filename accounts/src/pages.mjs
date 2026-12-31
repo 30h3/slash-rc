@@ -58,6 +58,7 @@ const form = (action, inside) => html`<form method="post" action="${action}">${i
 // Where somebody's account is, or the page to sign in. Not "/": there Cloudflare itself sends people on to here (_redirects), so that everything the Worker
 // has to answer has an address of its own, and one rule in front of it can count all of that.
 export const HOME = "/account";
+export const NAME = "/name";
 const home = html`<a class="btn lg" href="${HOME}">Your account</a>`;
 
 // ---------- signing in ----------
@@ -92,7 +93,7 @@ export const addSignedOut = (set, { ask }) => page(set, {
 
 // ---------- a computer that asks ----------
 
-export const add = (set, { ask, words, by, name, computers }) => page(set, {
+export const add = (set, { ask, words, by, name, handle, computers }) => page(set, {
   title: "Add this computer?",
   how: html`<h1>Add this computer?</h1>
 <p>Its screen should say</p>
@@ -102,7 +103,7 @@ export const add = (set, { ask, words, by, name, computers }) => page(set, {
 ${form(`/add/${ask}`, html`<button class="btn lg primary">Add this computer</button>`)}
 ${form(`/add/${ask}/no`, html`<button class="btn lg">Don’t add it</button>`)}
 </div>
-<p class="small">Signed in with ${NAMES[by]} as ${name}.${madeUp(by)}</p>${another(set, { by, computers }, `/add/${ask}`)}`,
+<p class="small">Signed in ${handle ? html`as <b>@${handle}</b>, with ${NAMES[by]} (${name})` : html`with ${NAMES[by]} as ${name}`}.${!handle && madeUp(by)}</p>${another(set, { by, computers }, `/add/${ask}`)}`,
 });
 
 export const added = (set, { words }) => page(set, {
@@ -162,12 +163,95 @@ ${form("/computers/remove", html`<input type="hidden" name="key" value="${key}">
 </details></li>
 `;
 
-export function account(set, { by, who, name, ticket, since, last, until, computers, signins, today }) {
+// Somebody who is connected. What ends that asks first, like a computer: the row opens, and the button is inside.
+const close = ({ name, since }) => html`<li><details name="person">
+<summary><b>@${name}</b> <span>connected since ${dayInWords(since)}</span> <span class="turn"><span class="shut">End</span><span class="open">Keep</span></span></summary>
+<p>You two can’t share sessions any more then. Their phones lose what your computers share with them as soon as a computer hears of it, and the other way round. To connect again, one of you asks and the other accepts.</p>
+<div class="side">
+${person("end", name, html`<button class="btn danger" aria-label="End it with @${name}">End it</button>`)}
+${person("block", name, html`<button class="btn danger" aria-label="Block @${name}">Block</button>`)}
+</div>
+<p class="small">Blocked, they can’t ask you again. They aren’t told.</p>
+</details></li>
+`;
+const person = (what, name, button) => form(`/people/${what}`, html`<input type="hidden" name="name" value="${name}">${button}`);
+const small = (what, name, words, about) => person(what, name, html`<button class="btn" aria-label="${about}">${words}</button>`);
+
+// The field for a user name, with what is wrong beside it. wrong: in words, or nothing.
+const field = ({ label, name, value = "", hint, wrong }) => html`<label for="${name}">${label}</label>
+<div class="at"><span aria-hidden="true">@</span><input id="${name}" name="${name}" value="${value}" type="text" required maxlength="40" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="${[hint && `${name}-hint`, wrong && `${name}-wrong`].filter(Boolean).join(" ")}"${wrong && html` aria-invalid="true" autofocus`}></div>
+${wrong && html`<p class="wrong" id="${name}-wrong"><b>Not done.</b> ${wrong}</p>
+`}${hint && html`<p class="small" id="${name}-hint">${hint}</p>`}`;
+const ask = (more) => form("/people/ask", html`${field({ label: "Their user name", name: "name", hint: "Type all of it. Nobody can be searched for here, and neither can you.", ...more })}
+<button class="btn">Ask to connect</button>`);
+
+const people = ({ handle, people: all, asks, asked, blocked }) => html`<section id="people">
+<h2>People</h2>
+<div>
+${!handle ? html`<p>To share a session with somebody, both of you need a user name. <a href="${NAME}">Pick yours</a>.</p>` : html`${asks.length > 0 && html`<h3>They ask to connect</h3>
+<ul class="rows">
+${asks.map((one) => html`<li class="ask"><div><b>@${one.name}</b> <span>since ${dayInWords(one.since)}</span></div>
+<div class="side">${small("accept", one.name, "Accept", `Accept @${one.name}`)}${small("decline", one.name, "Decline", `Decline @${one.name}`)}${small("block", one.name, "Block", `Block @${one.name}`)}</div></li>
+`)}</ul>
+<p class="small">Accept only whom you know: ask them yourself whether that is their name. Accepting shares nothing yet.</p>
+`}${all.length > 0 && html`<h3>Connected</h3>
+<ul class="rows">
+${all.map(close)}</ul>
+`}${asked.length > 0 && html`<h3>You asked</h3>
+<ul class="rows">
+${asked.map((one) => html`<li class="ask"><div><b>@${one.name}</b> <span>since ${dayInWords(one.since)}</span></div>
+<div class="side">${small("cancel", one.name, "Take back", `Take back what you asked @${one.name}`)}</div></li>
+`)}</ul>
+<p class="small">We don’t tell you if nobody has that name, or if they said no. After 30 days a request goes by itself.</p>
+`}${blocked.length > 0 && html`<h3>Blocked</h3>
+<ul class="rows">
+${blocked.map((one) => html`<li class="ask"><div><b>@${one.name}</b> <span>since ${dayInWords(one.since)}, by the name they had then</span></div>
+<div class="side">${small("unblock", one.name, "Unblock", `Unblock @${one.name}`)}</div></li>
+`)}</ul>
+`}${!all.length && !asks.length && !asked.length && html`<p>Nobody yet. Connect with somebody, and the two of you can share sessions. That alone shares nothing.</p>
+`}${ask()}`}
+</div>
+</section>`;
+
+const NOT_ASKED = {
+  bad: () => html`A user name has 3 to 20 letters, digits and hyphens.`,
+  self: () => html`That’s you.`,
+  handle: () => html`Pick a user name of your own first. <a href="${NAME}">Pick one</a>.`,
+  many: (of) => ({ asked: html`20 of your requests are open. Take one back first.`, people: html`You’re connected with 50 people, and there is no room for more. End one first.`, theirs: html`They’re connected with 50 people, and there is no room for more.` })[of],
+};
+export const notAsked = (set, { typed, no, of }) => page(set, {
+  title: "Connect with somebody",
+  how: html`<h1>Connect with somebody</h1>
+<p>Then the two of you can share sessions. They have to accept first.</p>`,
+  act: html`${ask({ value: typed, wrong: NOT_ASKED[no](of) })}
+<p><a href="${HOME}#people">Back to your account</a></p>`,
+});
+
+const NOT_TAKEN = {
+  bad: () => html`It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.`,
+  taken: () => html`You can’t have that one. Try another.`,
+  soon: (next) => html`You can change it again on ${dayInWords(next)}.`,
+};
+// to: where it goes on. next: the day from which it can be changed, if that is still to come.
+export const name = (set, { handle, to, typed, no, next }) => page(set, {
+  title: handle ? "Your user name" : "Pick a user name",
+  how: html`<h1>${handle ? "Your user name" : "Pick a user name"}</h1>${handle && html`
+<p class="words">@${handle}</p>`}
+<p>${handle ? "People who know it can ask to connect with you, and share sessions." : "It’s what you’re called here, and what somebody types to share a session with you."}</p>`,
+  act: next != null ? html`<p>${NOT_TAKEN.soon(next)}</p>
+<div class="keys"><a class="btn lg" href="${to}">Back</a></div>`
+    : html`${form(NAME, html`<input type="hidden" name="to" value="${to}">${field({ label: handle ? "New user name" : "User name", name: "handle", value: typed, wrong: no && NOT_TAKEN[no](next), hint: no !== "bad" && "3 to 20 letters, digits and hyphens. Capital letters count as small ones." })}
+<div class="keys"><button class="btn lg primary">${handle ? "Change it" : "Take this name"}</button>
+<a class="btn lg" href="${to}">${handle ? "Keep it" : "Later"}</a></div>`)}
+<p class="small">${handle ? "Nobody else can have your old one for 90 days. You can change it once in 7 days. The people you’re connected with stay." : "You can change it, once in 7 days."} Nobody can search for it. Whoever types all of it can ask you to connect.</p>`,
+});
+
+export function account(set, { by, who, name, handle, named, ticket, since, last, until, computers, signins, today, ...whom }) {
   const others = signins.some((one) => !one.here);
   return page(set, {
     title: "Your account",
     body: html`<h1>Your account</h1>
-<div class="who"><p>Signed in with ${NAMES[by]} as <b>${name}</b>.${madeUp(by)}${until != null && html`<br>${until >= today ? `Free until ${dayInWords(until)}.` : `Your time in Cloud ended on ${dayInWords(until)}.`}`}</p>
+<div class="who"><p>${handle ? html`<b class="handle">@${handle}</b> <a href="${NAME}">Change</a><br><span class="small">Signed in with ${NAMES[by]} as ${name}.</span>` : html`Signed in with ${NAMES[by]} as <b>${name}</b>.${madeUp(by)} <a href="${NAME}">Pick a user name</a>`}${until != null && html`<br>${until >= today ? `Free until ${dayInWords(until)}.` : `Your time in Cloud ended on ${dayInWords(until)}.`}`}</p>
 ${form("/signout", html`<button class="btn">Sign out</button>`)}</div>
 ${set.news && html`<p class="note">${set.news}</p>
 `}<section>
@@ -179,6 +263,7 @@ ${computers.map((one) => computer(one, today))}</ul>
     : html`<p>None yet. Type ${CLOUD} on a computer, or tap <b>Use it away from home</b> in the iPhone app.</p>${another(set, { by, computers: 0 }, HOME)}`}
 </div>
 </section>
+${people({ handle, ...whom })}
 <section>
 <h2>Signed in</h2>
 <div>
@@ -193,12 +278,14 @@ ${others && form("/signout/others", html`<button class="btn">Sign out everywhere
 <div>
 <dl>
 <div><dt>From ${NAMES[by]}</dt><dd>Your number there, ${who}, and ${by === "apple" ? html`nothing else. Your name here, ${name}, is made from it` : html`your name, ${name}`}</dd></div>
-<div><dt>Since</dt><dd>${dayInWords(since)}</dd></div>
+${handle && html`<div><dt>Your user name</dt><dd>@${handle}, picked on ${dayInWords(named)}. Names that you had before, for 90 days, as fingerprints: nobody else can have them so long</dd></div>
+`}<div><dt>Since</dt><dd>${dayInWords(since)}</dd></div>
 <div><dt>Last used</dt><dd>${ago(last, today)[0].toUpperCase()}${ago(last, today).slice(1)}. An account that nobody uses for a year goes by itself.</dd></div>
 <div><dt>For the relay</dt><dd>A number that stands for you there; only we can tell whose it is: <span class="number">${ticket}</span></dd></div>
 <div><dt>For each computer</dt><dd>A key that it made for this account, the day it was added, and the day it was last used</dd></div>
+<div><dt>For each person</dt><dd>That you’re connected, have asked or been asked, said no, or blocked them; by which name, and since which day. For a connection also a random number, by which your computers know it</dd></div>
 <div><dt>For each sign-in</dt><dd>Browser, iPhone or web app, its first and its last day, and a fingerprint of its secret</dd></div>
-<div><dt>For 20 minutes at most</dt><dd>Links and codes, while you sign in or add a computer. While one of your devices lets in another, what the two say to each other, which we can’t read</dd></div>
+<div><dt>For 20 minutes at most</dt><dd>Links and codes, while you sign in or add a computer. While one of your devices lets in another, what the two say to each other, which we can’t read, and at whose computers a guest’s phone waits</dd></div>
 </dl>
 <p>That is all: no email address, no internet addresses, no names of computers, nothing about your sessions. Cloudflare runs this service and keeps logs of its own, with internet addresses, for up to 31 days.</p>
 </div>
@@ -221,7 +308,7 @@ export const remove = (set) => page(set, {
 ${form("/delete", html`<button class="btn lg danger">Delete it</button>`)}
 <a class="btn lg" href="${HOME}">Keep it</a>
 </div>
-<p class="small">All that your account’s page shows goes at once, and you’re signed out everywhere. For up to 30 days Cloudflare can still bring back earlier states of our database.</p>`,
+<p class="small">All that your account’s page shows goes at once, and you’re signed out everywhere. Only a fingerprint of your user name stays for 90 days, without you, so that nobody passes for you. You can’t have it back in that time either. For up to 30 days Cloudflare can still bring back earlier states of our database.</p>`,
 });
 
 // We have given back GitHub's token, and kept none of Apple's. So only the person can take us off there.

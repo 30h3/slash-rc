@@ -5,6 +5,7 @@ import fs from "node:fs";
 import test from "node:test";
 import { Door, MOST, Opener, Run, answers, comes, lets, sixDigits } from "../web/door.js";
 import { fromB64u, toB64u } from "../web/encode.js";
+import { atGuestDoor } from "../web/guest.js";
 import { readCode, writeCode } from "../web/pair-code.js";
 import { atDoor } from "../web/words.js";
 import { Time } from "./support/clock.mjs";
@@ -20,7 +21,7 @@ const DOES = { doors: "stand", "doors/talk": "talk", "doors/leave": "leave", loo
 
 // What the two talk through. Each device has an `ask` of its own.
 class Service {
-  constructor() { Object.assign(this, { time: new Time(), doors: new Map(), visits: new Map(), asked: [], says: {}, hears: {}, down: null, full: false }); }
+  constructor() { Object.assign(this, { time: new Time(), doors: new Map(), guests: new Map(), visits: new Map(), asked: [], says: {}, hears: {}, down: null, full: false }); }
 
   // hears[path](said, who): what it takes for said. says[path](answer, who): what is answered instead. down: a code that every request fails with.
   as(who) {
@@ -38,9 +39,12 @@ class Service {
     };
   }
 
-  stand(who, { door }) { for (const [other, whose] of this.doors) if (whose === who) this.doors.delete(other); this.doors.set(door, who); return null; }
+  stand(who, { door, of, as }) { if (of) this.guests.set(door, { of, as }); for (const [other, whose] of this.doors) if (whose === who) this.doors.delete(other); this.doors.set(door, who); return null; }
   leave(who, { door, say = [] }) { if (this.doors.get(door) === who) { this.put(say, "door"); this.doors.delete(door); } return null; }
-  look(who) { return { doors: [...this.doors].filter(([, whose]) => whose !== who).map(([door]) => door).reverse() }; }
+  look(who) {
+    const all = [...this.doors].filter(([, whose]) => whose !== who).map(([door]) => door).reverse();
+    return { doors: all.filter((door) => !this.guests.has(door)), handle: "ada", guests: all.filter((door) => this.guests.has(door)).map((door) => [door, this.guests.get(door).as, "their-connection"]) };
+  }
 
   put(say, side) { for (const [visit, n, text] of say) { const said = this.visits.get(visit)?.[side]; if (said?.length === n) said.push(text); } }
   talk(who, { door, say, have }, fails) {
@@ -860,10 +864,14 @@ test("as many computers as an account has fit into the messages, and their lengt
 
 test("whatever either end can throw has a sentence, which is where both apps have it from", () => {
   const thrown = (part) => [...new Set([...part.matchAll(/this\.no\("(\w+)"|throw no\("(\w+)"/g)].map((m) => m[1] || m[2]))], text = fs.readFileSync(new URL("../web/door.js", import.meta.url), "utf8");
+  assert.match(text, /this\.no\("renamed"\)[\s\S]*this\.no\("stranger"\)/);
   const [shared, phones, devices] = text.split(/^export class (?:Door|Opener) /m), about = { account: "octocat", from: "studio", phone: "Ada's iPad", missing: ["attic"], others: true, right: true };
-  for (const [at, part, most] of [["phone", phones, 7], ["device", devices, 11]]) {
+  for (const [at, part, most] of [["phone", phones, 9], ["device", devices, 12]]) {
     const codes = [...thrown(shared), ...thrown(part)];
     assert.equal(codes.length, most, codes.join());
+    const guest = { of: "ada", as: "bob" };
+    for (const code of codes) for (const known of [about, {}, undefined]) { const says = atGuestDoor(at, code, known, guest); assert.match(says, /^[A-Z][^{}]+\.$/, `${at} ${code}`); assert.doesNotMatch(says, /undefined|null|\[object/); if (/^(none|wrong|silent|full|gone|cut|stranger|place)$/.test(code)) assert.match(says, at === "phone" ? /@ada/ : /@bob/, `${code} says whose`); }
+    codes.splice(0, codes.length, ...codes.filter((code) => !/^(renamed|stranger)$/.test(code))); // only at a guest's door
     for (const code of codes) for (const known of [about, {}, undefined]) assert.match(atDoor(at, code, known), /^[A-Z][^{}]+\.$/, `${at} ${code}`);
     for (const code of codes) assert.doesNotMatch(atDoor(at, code, about), /undefined|null|\[object/, `${at} ${code}`);
   }
@@ -923,4 +931,80 @@ test("each of the million numbers is as likely as any other", () => {
   const from = (...numbers) => { let n = 0; return sixDigits(() => new Uint8Array(new Uint32Array([numbers[n++]]).buffer).reverse()); };
   assert.deepEqual([from(0), from(42), from(999999), from(1000000), from(4293999999)], ["000000", "000042", "999999", "000000", "999999"]);
   assert.equal(from(4294967295, 4294000000, 17), "000017", "what is left over at the end of the range counts for none");
+});
+
+// ---------- a guest's door ----------
+
+const ADA = { of: "ada", as: "bob" };
+
+test("a guest's phone gets in where its number is typed for that guest, and hears nothing that an own phone would", async () => {
+  const s = new Service(), p = phone(s, { who: "Bob's iPad", guest: ADA }), gave = [];
+  await s.time.sleep(SEC);
+  assert.deepEqual(s.asked[0].said, { door: doorOf(s, "Bob's iPad"), of: "ada", as: "bob" });
+  const got = await device(s, { guest: ADA }).letIn(p.shows, async ({ signal, ...about }, more) => { gave.push(about); more({ codes: [code(1)] }); });
+  assert.deepEqual([got, gave], [{ name: "Bob's iPad", got: 1, guest: { id: "their-connection", as: "bob" } }, [{ name: "Bob's iPad", guest: { id: "their-connection", as: "bob" } }]]);
+  assert.deepEqual(await p.done, { from: "studio", codes: [behind(code(1))], missing: [], whole: true });
+  assert.deepEqual([...s.visits.values()].map((one) => fromB64u(one.visit[0])[0]), [2]);
+});
+
+test("a number is tried only at the kind of door that it was typed for, and stays good for the right one", async () => {
+  const s = new Service(), own = phone(s, { number: 111111 }), guest = phone(s, { who: "Bob's iPad", number: 222222, guest: ADA });
+  await s.time.sleep(SEC);
+  await assert.rejects(device(s).letIn("222222", never), (e) => e.code === "wrong", "at the own phone's door, where it isn't right");
+  await assert.rejects(device(s, { guest: ADA }).letIn("111111", never), (e) => e.code === "wrong" && e.message.includes("@bob"));
+  await assert.rejects(device(s, { guest: { of: "ada", as: "eve" } }).letIn("222222", never), (e) => e.code === "none" && e.message.includes("@eve"));
+  assert.deepEqual([own.ins, guest.ins], [[], []]);
+  for (const visit of s.visits.values()) assert.equal(s.guests.has(visit.to), fromB64u(visit.visit[0])[0] === 2);
+  assert.equal(s.visits.size, 2, "nor is there another one at which it was a guess");
+});
+
+test("a service that passes a guest's door off as an own phone's, or an own phone's as a guest's, gets nobody in, though the number is right", async () => {
+  for (const [stands, comes] of [[ADA, undefined], [undefined, ADA]]) {
+    const s = new Service(), p = phone(s, { guest: stands });
+    s.says.look = () => ({ doors: [doorOf(s)], handle: "ada", guests: [[doorOf(s), "bob", "x"]] });
+    await s.time.sleep(SEC);
+    await assert.rejects(device(s, { guest: comes }).letIn(p.shows, never), (e) => e.code === "silent");
+    assert.deepEqual(p.ins, []);
+    // Nor if it changes the first byte, so that the phone answers: the number is right, and the tags aren't.
+    const q = phone(s, { who: "other", guest: stands });
+    s.says.look = () => ({ doors: [doorOf(s, "other")], handle: "ada", guests: [[doorOf(s, "other"), "bob", "x"]] });
+    s.hears.visits = (said) => ({ ...said, say: said.say.map(([door, visit, n, text]) => { const all = fromB64u(text); if (!n) all[0] = stands ? 2 : 1; return [door, visit, n, toB64u(all)]; }) });
+    await s.time.sleep(SEC);
+    await assert.rejects(device(s, { guest: comes }).letIn(q.shows, never), (e) => e.code === "wrong");
+    assert.deepEqual(q.ins, []);
+  }
+});
+
+test("a service that says whose guest it is, and lies, gets nobody in: neither another guest nor another owner", async () => {
+  for (const [stands, comes] of [[{ of: "ada", as: "eve" }, ADA], [{ of: "carol", as: "bob" }, ADA], [{ of: "bob", as: "ada" }, ADA]]) {
+    const s = new Service(), p = phone(s, { guest: stands });
+    s.says.look = () => ({ doors: [], handle: "ada", guests: [[doorOf(s), "bob", "x"]] });
+    await s.time.sleep(SEC);
+    await assert.rejects(device(s, { guest: comes }).letIn(p.shows, never), (e) => e.code === "wrong", JSON.stringify(stands));
+    assert.deepEqual(p.ins, []);
+  }
+});
+
+test("of a guest one door is tried for each number, however many the service says there are", async () => {
+  const s = new Service(), all = [1, 2, 3].map((n) => phone(s, { who: `iPad ${n}`, number: 300000 + n, guest: ADA }));
+  await s.time.sleep(SEC);
+  await assert.rejects(device(s, { guest: ADA }).letIn("300001", never), (e) => e.code === "wrong");
+  assert.equal(s.visits.size, 1);
+  assert.equal(all.length, 3);
+});
+
+test("each end stops if its person's names aren't what the service has now, and says so", async () => {
+  const s = new Service(), refuses = (code) => () => { throw Object.assign(new Error(code), { code }); };
+  s.says.look = () => ({ doors: [], handle: "ada-l", guests: [["x".repeat(22), "bob", "x"]] });
+  const typed = device(s, { guest: ADA });
+  await assert.rejects(typed.letIn("123456", never), (e) => e.code === "renamed");
+  s.says.look = () => ({ doors: [], handle: "ada", guests: [] });
+  await assert.rejects(typed.letIn("123456", never), (e) => e.code === "none", "and the number isn't used up");
+  for (const [code, is, words] of [["handle", "renamed", /user name has changed/], ["person", "stranger", /aren't connected with @ada/]]) {
+    s.says.doors = refuses(code);
+    await assert.rejects(phone(s, { guest: ADA }).done, (e) => e.code === is && words.test(e.message));
+  }
+  s.says.doors = refuses("handle");
+  await assert.rejects(phone(s).done, (e) => e.code === "handle", "an own phone knows nothing of it");
+  for (const guest of [{}, { of: "ada" }, { of: "Ada", as: "bob" }, { of: "ada", as: "b\0b" }]) for (const End of [Door, Opener]) assert.throws(() => new End({ guest, store: memory() }), /two user names/);
 });

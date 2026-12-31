@@ -4,13 +4,15 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 
 const hex = (data) => Buffer.from(data).toString("hex"), unhex = (text) => Buffer.from(text, "hex");
-const cat = (...parts) => Buffer.concat(parts.map((part) => Buffer.from(part))), NAME = "slash-rc door v1";
+const cat = (...parts) => Buffer.concat(parts.map((part) => Buffer.from(part)));
+// The two kinds of door. A run at a guest's has the user names `of` and `as`.
+const kind = ({ of, as }) => (of ? { name: "slash-rc guest door v1", first: 2, more: [[0], of, [0], as] } : { name: "slash-rc door v1", first: 1, more: [] });
 const sha512 = (...parts) => crypto.createHash("sha512").update(cat(...parts)).digest();
 const lv = (x) => { const data = Buffer.from(x), length = []; let n = data.length; for (; n > 127; n = Math.floor(n / 128)) length.push(128 + (n % 128)); return cat([...length, n], data); };
 
 const p = 2n ** 255n - 19n, A = 486662n, mod = (n) => ((n % p) + p) % p;
 const pow = (n, e) => (e === 0n ? 1n : mod(pow(mod(n * n), e / 2n) * (e % 2n ? n : 1n)));
-const textOf = ({ number, door, visit, host }) => cat(lv("CPace255"), lv(number), lv(Buffer.alloc(111)), lv(cat(NAME, [0], host)), lv(cat(Buffer.from(door, "base64url"), Buffer.from(visit, "base64url"))));
+const textOf = ({ number, door, visit, host, ...run }) => cat(lv("CPace255"), lv(number), lv(Buffer.alloc(111)), lv(cat(kind(run).name, [0], host, ...kind(run).more)), lv(cat(Buffer.from(door, "base64url"), Buffer.from(visit, "base64url"))));
 function pointOf(hash) {
   const r = BigInt(`0x${hex(Buffer.from(hash).reverse())}`) % 2n ** 255n, x = mod(-A * pow(mod(1n + 2n * r * r), p - 2n));
   const isSquare = pow(mod(x * x * x + A * x * x + x), (p - 1n) / 2n) !== p - 1n;
@@ -35,12 +37,12 @@ const nonce = (n) => { const all = Buffer.alloc(12); all.writeBigUInt64LE(BigInt
 export class End {
   constructor(is, run, secret) {
     const text = textOf(run), hash = sha512(text).subarray(0, 32), G = pointOf(hash);
-    Object.assign(this, { is, sid: cat(Buffer.from(run.door, "base64url"), Buffer.from(run.visit, "base64url")), secret, text, hash, G, Y: X25519(secret, G), sealed: 0, opened: 0 });
+    Object.assign(this, { is, ...kind(run), sid: cat(Buffer.from(run.door, "base64url"), Buffer.from(run.visit, "base64url")), secret, text, hash, G, Y: X25519(secret, G), sealed: 0, opened: 0 });
   }
   meet(theirs) {
     const [Ya, Yb] = this.is === "device" ? [this.Y, theirs] : [theirs, this.Y], K = X25519(this.secret, theirs);
     const ISK = sha512(lv("CPace255_ISK"), lv(this.sid), lv(K), lv(Ya), lv("visit"), lv(Yb), lv("door")), M = sha512("CPaceMac", this.sid, ISK);
-    const tag = (Y, about) => crypto.createHmac("sha512", M).update(cat(lv(Y), lv(about))).digest(), key = (about) => Buffer.from(crypto.hkdfSync("sha256", ISK, NAME, about, 32));
+    const tag = (Y, about) => crypto.createHmac("sha512", M).update(cat(lv(Y), lv(about))).digest(), key = (about) => Buffer.from(crypto.hkdfSync("sha256", ISK, this.name, about, 32));
     return Object.assign(this, { K, ISK, M, Ta: tag(Ya, "visit"), Tb: tag(Yb, "door"), ka: key("visit"), kb: key("door") });
   }
   isRight(tag) { return crypto.timingSafeEqual(tag, this.is === "device" ? this.Tb : this.Ta); }
@@ -57,12 +59,12 @@ export class End {
   }
   // What this end says for the nth time, and what it takes from the other one: what is sealed in it, or null if the tag isn't right.
   says(n, json) {
-    if (this.is === "device") return (n === 0 ? cat([1], this.Y) : cat(n === 1 ? this.Ta : [], this.seal(json))).toString("base64url");
+    if (this.is === "device") return (n === 0 ? cat([this.first], this.Y) : cat(n === 1 ? this.Ta : [], this.seal(json))).toString("base64url");
     return cat(...(n === 0 ? [this.Y, this.Tb] : []), this.seal(json)).toString("base64url");
   }
   hears(n, text) {
     const said = Buffer.from(text, "base64url");
-    if (this.is === "phone" && n === 0) { assert.deepEqual([said.length, said[0]], [33, 1]); return void this.meet(said.subarray(1)); }
+    if (this.is === "phone" && n === 0) { assert.deepEqual([said.length, said[0]], [33, this.first]); return void this.meet(said.subarray(1)); }
     if (this.is === "device" && n === 0) return this.meet(said.subarray(0, 32)).isRight(said.subarray(32, 96)) ? this.open(said.subarray(96)) : null;
     if (this.is === "phone" && n === 1) return this.isRight(said.subarray(0, 64)) ? this.open(said.subarray(64)) : null;
     return this.open(said);
@@ -76,15 +78,15 @@ const id = () => crypto.randomBytes(16).toString("base64url"), clean = (name) =>
 const asking = ({ post, sleep }) => async (path, body) => { for (;;) { const answer = await post(path, body); if (answer) return answer; await sleep(1000); } };
 
 // Waits with one number until somebody has let this phone in, and gives { from, codes, missing }. Nothing once three have come.
-export async function getsIn({ host, name, show, ...outside }) {
+export async function getsIn({ host, name, show, guest = {}, ...outside }) {
   const asks = asking(outside), door = id(), number = String(crypto.randomInt(1_000_000)).padStart(6, "0"), visits = new Map(), got = { codes: [] };
-  await asks("doors", { door });
+  await asks("doors", { door, ...guest });
   show(number);
   for (let say = [], over = 0; over < 3;) {
     const { said } = await asks("doors/talk", { door, say, have: [...visits].map(([visit, one]) => [visit, one.heard]), wait: 25 });
     say = [];
     for (const [visit, text] of said) {
-      if (!visits.has(visit)) visits.set(visit, { heard: 0, end: new End("phone", { number, door, visit, host }, crypto.randomBytes(32)) });
+      if (!visits.has(visit)) visits.set(visit, { heard: 0, end: new End("phone", { number, door, visit, host, ...guest }, crypto.randomBytes(32)) });
       const one = visits.get(visit);
       if (one.over) { one.heard++; continue; }
       const json = one.end.hears(one.heard++, text);
@@ -102,9 +104,9 @@ export async function getsIn({ host, name, show, ...outside }) {
 }
 
 // Lets in the phone that shows this number, and gives what that is called and how many codes it has. Nothing if there is none, or not exactly one.
-export async function letsIn({ host, from, number, codes, missing, ...outside }) {
-  const asks = asking(outside), { doors } = await asks("look", {}), right = [];
-  const waits = new Map(doors.map((door) => { const visit = id(); return [visit, { door, visit, end: new End("device", { number, door, visit, host }, crypto.randomBytes(32)) }]; }));
+export async function letsIn({ host, from, number, codes, missing, guest, ...outside }) {
+  const asks = asking(outside), all = await asks("look", {}), right = [], doors = guest ? all.guests.filter(([, as]) => as === guest.as).map(([door]) => door) : all.doors;
+  const waits = new Map(doors.map((door) => { const visit = id(); return [visit, { door, visit, end: new End("device", { number, door, visit, host, ...guest }, crypto.randomBytes(32)) }]; }));
   for (let say = [...waits.values()].map(({ door, visit, end }) => [door, visit, 0, end.says(0)]); waits.size; say = []) {
     const { said, gone, full } = await asks("visits", { say, have: [...waits.values()].map(({ door, visit }) => [door, visit, 0]), wait: 25 });
     for (const [visit, text] of said) { const one = waits.get(visit), json = one.end.hears(0, text); if (json !== null) right.push({ ...one, name: clean(JSON.parse(json).name) }); waits.delete(visit); }

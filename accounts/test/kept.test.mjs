@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
-import { APP, DAY, household, random, service } from "./support.mjs";
+import { APP, DAY, household, known, random, service } from "./support.mjs";
 
 const id = () => crypto.randomBytes(16).toString("base64url");
 
@@ -35,7 +35,8 @@ async function life(s) {
   await app.account.ask("doors/talk", { door, say: [[visit, 0, "neither-can-this-be-read"]], have: [], wait: 0 });
   return { b, phone, app, computers: [first, second, third], secrets };
 }
-const LIFE = { people: 1, computers: 2, signins: 3, once: 8, doors: 1 };
+const LIFE = { people: 1, computers: 2, signins: 3, once: 8, doors: 1, handles: 0, requests: 0, connected: 0, blocked: 0 };
+const ALONE = { handles: 0, requests: 0, connected: 0, blocked: 0 };
 
 test("after a whole life there is only what the page says, and no secret, address or email", async () => {
   const s = service();
@@ -53,15 +54,21 @@ test("after a whole life there is only what the page says, and no secret, addres
 });
 
 test("the page about what is kept leaves out no column", async () => {
-  const s = service(), { b } = await life(s), page = (await b.open("/")).text, list = /<dl>([\s\S]*?)<\/dl>[\s\S]*?<\/p>/.exec(page)[0], [me] = s.db.rows("SELECT * FROM people");
+  const s = service(), { b, phone } = await life(s);
+  await phone.ask("POST", "/v1/handle", { handle: "octo-cat" });
+  const page = (await b.open("/")).text, list = /<dl>([\s\S]*?)<\/dl>[\s\S]*?<\/p>/.exec(page)[0], [me] = s.db.rows("SELECT * FROM people");
   // Every column, with the words that tell of it. `id` and `person` say which rows belong together, `until` in people is shown once there is one.
   const TOLD = {
-    "people.id": null, "people.by": "From GitHub", "people.who": "583231", "people.name": "octocat", "people.ticket": me.ticket, "people.since": "November 17, 2026", "people.last": "Today", "people.until": null,
+    "people.id": null, "people.by": "From GitHub", "people.who": "583231", "people.name": "octocat", "people.ticket": me.ticket, "people.since": "November 17, 2026", "people.handle": "@octo-cat", "people.named": "picked on November 17, 2026", "people.last": "Today", "people.until": null,
     "computers.key": "A key that it made for this account", "computers.person": null, "computers.since": "the day it was added", "computers.last": "the day it was last used",
     "signins.hash": "a fingerprint of its secret", "signins.person": null, "signins.what": "Browser, iPhone or web app", "signins.since": "its first", "signins.last": "its last day",
     "once.hash": "Links and codes", "once.what": "Links and codes", "once.person": null, "once.data": "Links and codes", "once.until": "For 20 minutes at most",
     "doors.id": null, "doors.signin": "While one of your devices lets in another", "doors.until": "For 20 minutes at most",
-    "doors.gone": null, "doors.news": null, "doors.visits": "what the two say to each other, which we can’t read",
+    "doors.owner": "at whose computers a guest’s phone waits", "doors.gone": null, "doors.news": null, "doors.visits": "what the two say to each other, which we can’t read",
+    "handles.hash": "Names that you had before, for 90 days, as fingerprints", "handles.person": null, "handles.until": "for 90 days",
+    "requests.person": null, "requests.name": "by which name", "requests.other": "have asked or been asked", "requests.no": "said no", "requests.since": "since which day",
+    "connected.person": null, "connected.other": "That you’re connected", "connected.id": "a random number, by which your computers know it", "connected.since": "since which day",
+    "blocked.person": null, "blocked.other": "or blocked them", "blocked.name": "by which name", "blocked.since": "since which day",
   };
   const columns = Object.keys(LIFE).flatMap((table) => s.db.rows(`SELECT name FROM pragma_table_info('${table}')`).map(({ name }) => `${table}.${name}`));
   assert.deepEqual(columns.sort(), Object.keys(TOLD).sort());
@@ -131,7 +138,7 @@ test("what has run out goes within ten minutes, and once a day what nobody has u
   assert.deepEqual(tables(), LIFE, "nothing goes too early");
   s.now += 600;
   await s.clears();
-  const NOBODY = { doors: 0 };
+  const NOBODY = { doors: 0, ...ALONE };
   assert.deepEqual(tables(), { ...LIFE, once: 0, ...NOBODY });
   s.now = (day + 29) * DAY; await s.clears();
   assert.equal(tables().signins, 3);
@@ -169,6 +176,13 @@ test("a database that fails at any point leaves nothing half done, and the same 
     await home.computer.visits({ say: [[at, visit, 0, "x".repeat(44)]], have: [], wait: 0 });
     return { ...home, at, visit, talks: (say) => home.phone.ask("POST", "/v1/doors/talk", { door: at, say, have: [], wait: 0 }) };
   };
+  // Ada and Bob: strangers, or Ada has asked, or they are connected and Bob's phone waits at Ada's door.
+  const two = async (s, how) => {
+    const ada = await known(s, "ada", 1), bob = await known(s, "bob", 2);
+    if (how) await ada.about("ask", "bob");
+    if (how === "guest") { await bob.about("accept", "ada"); await bob.phone.ask("POST", "/v1/doors", { door: id(), of: "ada", as: "bob" }); }
+    return { ada, bob };
+  };
   // Each prepares something, and gives the one request that is then tried with the database failing, and whether that went well.
   const STEPS = {
     "a sign-in in a browser": async (s) => { const b = s.browser(); return async () => (await b.signIn("/")).title === "Your account"; },
@@ -190,6 +204,18 @@ test("a database that fails at any point leaves nothing half done, and the same 
     "the app signing out": async (s) => { const { phone } = await household(s); await phone.claim(); return async () => (await phone.ask("POST", "/v1/signout")).status === 204; },
     "deleting in a browser": async (s) => { await household(s); const b = s.browser(); await b.signIn("/"); return async () => (await b.press("/delete")).title === "Your account is deleted"; },
     "deleting in the app": async (s) => { const { phone } = await household(s); return async () => (await phone.ask("DELETE", "/v1/me")).status === 204; },
+    "picking a user name": async (s) => { const { phone } = await household(s); return async () => (await phone.ask("POST", "/v1/handle", { handle: "ada" })).status === 200; },
+    "another user name, with a guest at the door": async (s) => { const { ada, bob } = await two(s, "guest"); s.now += 7 * DAY; await bob.phone.ask("POST", "/v1/doors", { door: id(), of: "ada", as: "bob" }); return async () => (await ada.phone.ask("POST", "/v1/handle", { handle: "ada-l" })).status === 200; },
+    "asking somebody": async (s) => { const { ada } = await two(s); return async () => await ada.about("ask", "bob") === "asked"; },
+    "asking somebody who has asked": async (s) => { const { ada, bob } = await two(s); await bob.about("ask", "ada"); return async () => await ada.about("ask", "bob") === "connected"; },
+    "accepting": async (s) => { const { ada, bob } = await two(s, "asked"); return async () => await bob.about("accept", "ada") === "done" && (await ada.people()).people?.length === 1; },
+    "declining": async (s) => { const { bob } = await two(s, "asked"); return async () => await bob.about("decline", "ada") === "done"; },
+    "taking a request back": async (s) => { const { ada } = await two(s, "asked"); return async () => await ada.about("cancel", "bob") === "done"; },
+    "ending it": async (s) => { const { ada } = await two(s, "guest"); return async () => await ada.about("end", "bob") === "done"; },
+    "blocking": async (s) => { const { ada } = await two(s, "guest"); return async () => await ada.about("block", "bob") === "done"; },
+    "unblocking": async (s) => { const { ada } = await two(s, "guest"); await ada.about("block", "bob"); return async () => await ada.about("unblock", "bob") === "done"; },
+    "a guest at the door": async (s) => { const { bob } = await two(s, "guest"); return async () => (await bob.phone.ask("POST", "/v1/doors", { door: id(), of: "ada", as: "bob" })).status === 204; },
+    "deleting with people around": async (s) => { const { ada } = await two(s, "guest"); return async () => (await ada.phone.ask("DELETE", "/v1/me")).status === 204; },
     "the clearing up": async (s) => { await life(s); s.now = (Math.floor(s.now / DAY) + 400) * DAY; return async () => { try { await s.clears(); return s.db.rows("SELECT * FROM people").length === 0; } catch { return false; } }; },
   };
   for (const [name, prepare] of Object.entries(STEPS)) {
