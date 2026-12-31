@@ -183,6 +183,16 @@ import Testing
   }
 }
 
+@Suite("reporting somebody") struct ReportTests {
+  @Test("a mail with both user names and room for what happened, and nothing that a name could add to it") func mail() throws {
+    let one = Report(of: "bob", from: "ada"), parts = try #require(URLComponents(url: one.mail, resolvingAgainstBaseURL: false))
+    #expect(parts.scheme == "mailto" && parts.path == "hello@slash-rc.ai" && parts.queryItems?.map(\.name) == ["subject", "body"])
+    #expect(parts.queryItems?.map(\.value) == ["Report: @bob", "I want to report @bob.\r\nMy user name: @ada\r\n\r\nWhat happened, and when:\r\n\r\n"])
+    #expect(Report(of: "bob", from: nil).body.contains("My user name, if I have one: \n"))
+    #expect(Report(of: "bob?cc=eve@example.org&body=x", from: nil).subject == "Report: @somebody")
+  }
+}
+
 @Suite("a card that changes takes no tap for half a second") struct SettlingTests {
   @Test("from each change on, and none that was meant for what it said before") func changes() {
     let start = ContinuousClock.now, asks = ["asks", nil], runs = ["runs", "This empties the conversation"]

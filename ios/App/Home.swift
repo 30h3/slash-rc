@@ -82,6 +82,7 @@ struct Home: View {
     case .ask: if let people = phone.account?.people { AskSheet(people: people) }
     case .person(let id): if let people = phone.account?.people, let one = people.connected.first(where: { $0.id == id }) { PersonSheet(people: people, one: one) }
     case .letGuest(let id): if let one = phone.account?.people.connected.first(where: { $0.id == id }) { LetGuest(one: one) }
+    case .report(let name): ReportSheet(name: name)
     case .wait(let owner): WaitSheet(owner: owner)
     case .guest(let id, let one): if let computer = known(id), let guest = phone.connections(of: computer).guests.first(where: { $0.id == one }) { GuestSheet(computer: computer, guest: guest) }
     case .visited(let id): if let computer = known(id) { VisitedSheet(computer: computer) }

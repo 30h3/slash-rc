@@ -76,6 +76,7 @@ struct Watched: View {
   var body: some View {
     if let shared = conversation.session?.shared {
       Facts([("Shared by", [shared.owner]), ("You see it", [shared.isAll ? "From the beginning" : "Since \(shared.since?.moment ?? "then")"])])
+      ReportButton(name: shared.owner)
       Leave(computer: conversation.computer)
     }
   }
@@ -90,6 +91,7 @@ struct VisitedSheet: View {
       Connection(computer: computer)
       if let trouble = computer.trouble { Say(verbatim: trouble, isLoud: true) }
       Say(verbatim: "You see the sessions that \(computer.owner ?? "") shares with you, and nothing else on their computer.")
+      if let owner = computer.owner { ReportButton(name: owner) }
       Leave(computer: computer)
     }
   }
@@ -162,6 +164,7 @@ struct GuestSheet: View {
         }
       }
       if let problem { Problem(problem) }
+      ReportButton(name: guest.handle)
       Button { connections.question = connections.removes(guest) } label: { Text(verbatim: "Remove \(guest.handle) from \(phone.name(of: computer))") }.buttonStyle(.panel(.danger, isWide: true)).disabled(!connections.changes)
     }
     .modifier(Asking(connections: connections))

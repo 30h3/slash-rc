@@ -435,6 +435,11 @@ func act(_ m: JSON) async throws -> JSON {
     guard let deed = People.Deed(rawValue: m["what"].text ?? ""), let one = (deed == .unblock ? all.blocked : all.connected + all.asks + all.asked).first(where: { $0.title == m["who"].text }) else { throw LinkError(message: "There is nobody like that.", code: "nobody") }
     return .bool(await all.does(deed, one))
 
+  case "report": // the mail that opens, and blocking them as the sheet does, by the name alone
+    let name = m["who"].text ?? "", account = try account(m), one = Report(of: name, from: account.person?.handle)
+    if m["block"].bool == true { await account.people.does(.block, account.people.named(name)) }
+    return ["mail": .text(one.mail.absoluteString), "blocked": .bool(account.people.isBlocked(name))]
+
   // Being a guest, and having some.
   case "own and shared":
     let phone = phone(m)
