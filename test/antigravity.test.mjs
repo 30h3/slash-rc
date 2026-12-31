@@ -20,7 +20,7 @@ import { Agy, RUN, SUBAGENT } from "./support/antigravity/agy.mjs";
 import { jpegHead, like, pictureId, png } from "./support/pictures.mjs";
 
 const PLUGIN = path.join(ROOT, "adapters", "antigravity", "plugin"), BIN = path.join(ROOT, "bin", "slash-rc.mjs");
-const TIMES = { look: 60, quiet: 120, report: 40, ring: 500, arm: 1000, near: 900, lost: 1200, file: 400, still: 200 };
+const TIMES = { look: 60, quiet: 120, report: 40, ring: 500, arm: 1000, near: 900, there: 100, lost: 1200, file: 400, still: 200 };
 let d, dir, n = 0;
 const sessions = [], daemons = [];
 test.before(async () => { d = await Daemon.start(); dir = fs.realpathSync(tempDir()); });
@@ -41,6 +41,7 @@ function antigravity(daemon = d, pid = process.pid, bell = NO_BELL) {
   fs.mkdirSync(work);
   fs.writeFileSync(tty, "");
   it.press = () => { const now = Date.now(); fs.utimesSync(tty, now / 1000, now / 1000); return now; }; // a key at the computer
+  it.unknown = () => fs.unlinkSync(tty); // when that was can't be told any more
   it.agy = new Agy(work, sid, {
     run: (event) => new Promise((resolve) => {
       const command = typed(event), step = { event, over: false, answer(a) { if (!step.over) { step.over = true; resolve(a); } } };
@@ -1401,34 +1402,73 @@ test("with the bell, agy is at its prompt, and both the terminal and the phone s
   assert.equal(agy.loop, null, "and nobody is asked again");
 });
 
-test("with the bell, a prompt goes to the phone whoever began the turn, and a key brings it to the terminal", async () => {
-  const { agy, p, idle, press } = await both(), ask = () => until(() => p.asks()[0], "the prompt"), how = (a) => p.view.recs.get(a.id).how;
-  agy.model.push({ calls: [RUN("npm test")] }, "Fine.");
-  agy.type("Test it");
+test("with the bell, a prompt opens where the person last was", async () => {
+  const it = await both(), { agy, p, idle, press, sid } = it, ask = () => until(() => p.asks()[0], "the prompt"), how = (a) => p.view.recs.get(a.id).how;
+  const typed = (text, command) => { agy.model.push({ calls: [RUN(command)] }, "Fine."); press(); agy.type(text); }, there = () => until(() => agy.prompts.shift(), "agy's own prompt", 800);
+  const says = (state) => until(() => p.sessions.get(sid).state === state, `the phone to say ${state}`);
+
+  // Whoever has just typed is there. The phone says so, and has nothing to press.
+  typed("Test it", "npm test");
+  let own = await there();
+  await says("computer");
+  assert.deepEqual(p.records("ask").map((r) => [r.state, r.how]), [["done", "expired"]]);
+  assert.equal(p.asks().length, 0);
+  own.resolve("yes");
+  await idle();
+  assert.equal(p.records("ask")[0].how, "allowed-computer");
+  typed("Once more", "npm run once");
+  own = await there();
+  await says("computer");
+  await assert.rejects(p.answer(p.records("ask").at(-1), { decision: "allow" }), "nobody can answer that one from here");
+  own.resolve("no");
+  await idle();
+  agy.model.length = 0; // the model isn't asked after a No
+  assert.equal(p.records("ask").at(-1).how, "denied-computer");
+
+  // What agy does without asking is no prompt.
+  typed("Quickly", "ls");
+  (await there()).resolve("yes");
+  await idle();
+  await sleep(150);
+  assert.equal(p.records("ask").length, 2);
+
+  // The phone was used after that key, until another one is pressed.
+  agy.model.push({ calls: [RUN("npm run lint")] }, { calls: [RUN("npm run build")] }, "Fine.");
+  await p.send("And the linter");
   let a = await ask();
   assert.equal(agy.prompts.length, 0);
-  await p.answer(a, { decision: "allow" });
-  await idle();
-  agy.model.push({ calls: [RUN("npm run lint")] }, "Fine.");
-  await p.send("And the linter");
-  a = await ask();
   press();
-  (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
+  own = await there();
+  await until(() => how(a) === "expired", "the phone to say that it is open there");
+  own.resolve("yes");
+  (await there()).resolve("yes"); // the next one at once
   await idle();
   assert.equal(how(a), "allowed-computer");
 
-  // Somebody is there, so the next one opens there at once. Later nobody may be.
-  agy.model.push({ calls: [RUN("npm start")] }, "Fine.");
-  agy.type("Start it");
-  press();
-  (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
+  // An answer from the phone counts as that, too.
+  typed("Two things", "npm start");
+  own = await there();
+  await p.send("I'm on my phone now"); // gets in before the next step
+  agy.model.unshift({ calls: [RUN("npm stop")] });
+  own.resolve("yes");
+  a = await ask();
+  assert.equal(agy.prompts.length, 0);
+  await p.answer(a, { decision: "allow" });
   await idle();
-  assert.equal(p.records("ask").length, 2, "the phone wasn't asked");
+
+  // Nobody has pressed a key for a while, or that isn't known.
+  typed("Clean up", "rm -r dist");
+  (await there()).resolve("yes");
+  await idle();
   await sleep(1000);
-  agy.model.push({ calls: [RUN("rm -r dist")] });
-  agy.type("Clean up");
-  await p.answer(await ask(), { decision: "deny" });
-  await idle();
+  for (const [text, command] of [["Later", "rm -r a"], ["Unknown", "rm -r b"]]) {
+    if (text === "Unknown") { press(); it.unknown(); }
+    agy.model.push({ calls: [RUN(command)] });
+    agy.type(text);
+    await p.answer(await ask(), { decision: "deny" });
+    assert.equal(agy.prompts.length, 0);
+    await idle();
+  }
   agy.model.push("On to it.");
   await p.send("Leave that folder"); // which finds agy at its prompt
   await until(() => p.records("assistant").at(-1).text === "On to it.", "the reply");

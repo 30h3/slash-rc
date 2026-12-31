@@ -507,6 +507,18 @@ test("a prompt that the tool keeps to itself while a phone has it: it opens ther
   assert.deepEqual([now.how, now.sure, now.by, p.sessions.get(t.sid).state], ["denied-computer", true, undefined, "idle"]);
 });
 
+test("a prompt that only the computer has: a phone says so, and is asked nothing", async () => {
+  const { t, p } = await shared(), state = () => p.sessions.get(t.sid).state;
+  t.ask({ ...RUN, id: "p1", there: true });
+  assert.deepEqual(await t.answer("p1"), { t: "answer", id: "p1", how: "none" });
+  await until(() => state() === "computer", "the phone to say so");
+  const [r] = p.records("ask");
+  assert.deepEqual([p.asks().length, r.state, r.how, r.input], [0, "done", "expired", undefined]);
+  await assert.rejects(p.answer(r, { decision: "allow" }), (e) => e.code === "resolved");
+  t.share.settled("p1", "allowed-computer");
+  await until(() => p.view.recs.get(r.id).how === "allowed-computer" && state() !== "computer", "what came of it");
+});
+
 test("Stop: open prompts are refused, and the tool says when it stops", async () => {
   const { t, p } = await shared();
   assert.equal((await p.post("interrupt")).how, "idle");

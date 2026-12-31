@@ -22,7 +22,7 @@ This puts two links into agy's folders for your own plugins and skills: `~/.gemi
 | Type | What it does |
 |---|---|
 | `/slash-rc` | shares this session with your phone, and shows a code while no phone is paired. agy then asks whether it may run `bell.sh`: say yes |
-| any key, while the phone is asked something | brings that prompt to the terminal |
+| any key, while the phone is asked something | brings that prompt to the terminal, and the next ones open there |
 | `/slash-rc pair` | shows a code for one more phone |
 | `/slash-rc status` | says whether it is on, and which phones are paired |
 | `/slash-rc off` | ends it for this session |
@@ -34,8 +34,8 @@ agy shows you the answer. Its model is only asked after a `/slash-rc` that share
 
 - **At agy's prompt,** you can type at any time, and a message from the phone starts a turn, about a second later. A line that you have half written stays where it is, and isn't sent.
 - **While agy works,** a message from the phone goes in before its next step.
-- **Prompts and questions** go to the phone, whoever began the turn. The terminal says "Running" meanwhile, and the line below it says what to do: press a key, such as an arrow, and two seconds after the last one agy asks there. The phone can't answer that one any more, and says so. While you keep working at the computer, the next prompts open there at once. When no key was pressed for a minute, or you have used the phone, they go to the phone again. So the first answer counts, but one prompt is never open in both places.
-- **A prompt that is open in the terminal** has to be answered there. If that takes longer than a minute, the phone gets a note.
+- **Prompts and questions** open where you last were. Within a minute after your last key at the terminal, and typing a prompt counts, they open there. Once you have used the phone (sent a message, answered something, or tapped Stop), or after a minute without a key, they go to the phone. A key brings one from the phone to the terminal: the line below "Running" says so, and two seconds after the last key agy asks there. The phone can't answer that one any more. So the first answer counts, but one prompt is never open in both places. When slash-rc can't tell when you last pressed a key, the phone is asked.
+- **A prompt that is open in the terminal** has to be answered there: agy offers no way to bring it to the phone, even if you have walked away. The phone says "Asking at the computer" for as long as it is open, about two seconds after it opened, but no notification is sent. A call that agy runs without asking can look like that, too, if it takes longer than two seconds.
 - **Esc** ends the turn, as it always does. The phone can start the next one.
 
 This works by a bell. Nothing outside can start a turn while agy waits at its prompt. But agy gives the commands of its model a program, `agentapi`, that sends a message to their own conversation, "useful for async notifications", as its help says. `bell.sh` runs in the background, waits for slash-rc, and sends one fixed line that way. That wakes agy, and a hook brings what you wrote. What you wrote doesn't go by way of the bell, and the bell can't answer prompts.
