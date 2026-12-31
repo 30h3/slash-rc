@@ -190,6 +190,18 @@ test("revoking cuts a phone off at once, and a relay that kept its key can't let
   assert.deepEqual((await status()).devices.map((x) => x.name), ["Mine"]);
 });
 
+test("eight phones: all are back soon after the relay has restarted, and again when it restarts right after that", async () => {
+  await d.session("atlas", { scope: "cloud", lines: LINES });
+  const all = [];
+  for (let n = 1; n <= 8; n++) all.push(await pair(`Phone ${n}`));
+  await until(() => all.every((p) => p.link.live), "all of them");
+  for (const _ of [1, 2]) {
+    await rig.restart();
+    await until(() => all.every((p) => !p.link.live), "them to notice");
+    await until(() => all.every((p) => p.link.live), "all of them to be back", 12e3);
+  }
+});
+
 test("the relay restarts: both ends come back by themselves and nothing is loaded or done twice", async () => {
   const s = await d.session("atlas", { scope: "cloud", lines: LINES });
   const p = await pair();
