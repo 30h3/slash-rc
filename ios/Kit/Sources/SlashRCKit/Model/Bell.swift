@@ -188,11 +188,11 @@ public final class Bell {
   private func leave(_ c: Computer) async throws {
     guard token != nil else { return } // once it is here, this comes again
     let said = try await c.link.request("GET", "/api/push"), key = said["key"].text ?? "", had = c.entry.ring
-    guard let token, let made = made(for: key) else { return } // no token any more: they were turned off meanwhile
+    guard let token, let made = made(for: key, asGuest: c.isRungAsGuest) else { return } // no token any more: they were turned off meanwhile
     let computer = Bytes(b64u: key) ?? []
-    if said["on"].bool == true, let had, had.key == key, isGood(had, for: Self.week) { return }
+    if said["on"].bool == true, let had, had.key == key, isGood(had, at: c, for: Self.week) { return }
     var ring = Ring(mark: had?.mark ?? .random(8), key: key)
-    let address = try service.address(for: computer, token: token, mark: ring.mark, isDevelopment: isDevelopment, at: now())
+    let address = try service.address(for: computer, asGuest: c.isRungAsGuest, token: token, mark: ring.mark, isDevelopment: isDevelopment, at: now())
     c.keep(ring) // before it goes: if only the answer is lost, that computer rings with this mark
     do {
       _ = try await c.link.request("POST", "/api/push", ["endpoint": .text(address), "phone": .text(name(at: computer))])
@@ -216,14 +216,15 @@ public final class Bell {
   /// that they know the same phone.
   private func name(at computer: Bytes) -> String { Bytes(HMAC<SHA256>.authenticationCode(for: computer, using: SymmetricKey(data: secret)).prefix(16)).b64u }
 
-  /// What an address for a computer is made of now, but for its day.
-  private func made(for key: String) -> String? {
-    token.map { Bytes(SHA256.hash(data: Data("\(service.host) \(service.line) \(key) \($0.b64u) \(isDevelopment)".utf8))).b64u }
+  /// What an address for a computer is made of now, but for its day. Where this phone is a guest, one of the first kind, from an app of before there were two,
+  /// is never what it would be made of now, so that computer gets another one as soon as it is connected.
+  private func made(for key: String, asGuest: Bool) -> String? {
+    token.map { Bytes(SHA256.hash(data: Data("\(service.host) \(service.line) \(key) \($0.b64u) \(isDevelopment)\(asGuest ? " guest" : "")".utf8))).b64u }
   }
 
   /// Whether a computer can ring with what it has. Before this start has a token, it is taken for the one of the last.
-  private func isGood(_ ring: Ring, for time: TimeInterval) -> Bool {
-    !ring.made.isEmpty && ring.made == (made(for: ring.key) ?? ring.made) && abs(ring.since.timeIntervalSince(now())) < time
+  private func isGood(_ ring: Ring, at c: Computer, for time: TimeInterval) -> Bool {
+    !ring.made.isEmpty && ring.made == (made(for: ring.key, asGuest: c.isRungAsGuest) ?? ring.made) && abs(ring.since.timeIntervalSince(now())) < time
   }
 
   /// The computers that are connected and have an address, each once.
@@ -241,7 +242,7 @@ public final class Bell {
     return phone.computers.compactMap { c in
       let ways = phone.ways(to: c), name = phone.name(of: c), isLive = ways.contains(where: \.live)
       guard c.link.paired, phone.computers.first(where: { way in ways.contains { $0 === way } }) === c else { return nil } // two ways, one line
-      if ways.contains(where: { $0.entry.ring.map { isGood($0, for: 45 * 86400) } == true }) { return nil }
+      if ways.contains(where: { way in way.entry.ring.map { isGood($0, at: way, for: 45 * 86400) } == true }) { return nil }
       switch ways.compactMap({ noes[$0.id] }).first {
       case "service": return (name, isLive, "\(name) needs a newer slash-rc for this.")
       case "room": return (name, isLive, "\(name) couldn't write this down. Its disk may be full.")

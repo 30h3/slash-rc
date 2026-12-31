@@ -47,8 +47,9 @@ What differs from the web app:
 - **A demo without a computer**, from the first screen: made-up sessions that answer inside the app. Somebody who watches is among them, with a
   suggestion, and a session that somebody else shares. Nothing of it is sent or kept.
 - **It has a name of its own on the computer's list**: "iPhone app", where the web version is "iPhone web". One iPhone can be paired as both.
-- **Notifications while it is closed**, for sessions at home as well: one switch in Settings for all computers. They always say "A session needs your
-  attention.", also when a turn is over. A tap opens what has waited longest at that computer, or if nothing waits, what was finished last. Apple takes
+- **Notifications while it is closed**, for sessions at home as well: one switch in Settings for all computers. They say "A session needs your
+  attention.", also when a turn is over, or in one general sentence that somebody shares or suggests something. A computer where you are a guest can only
+  say that a session is shared with you. A tap opens what has waited longest at that computer, or if nothing waits, what was finished last. Apple takes
   them for an app only from whoever made it, so they go through [a small server](../docs/push.md) that learns nothing about your work. That one runs
   nowhere yet. An app that you build yourself has none, unless you [give it a service of your own](#notifications-in-your-own-build).
 

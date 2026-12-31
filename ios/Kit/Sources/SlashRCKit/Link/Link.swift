@@ -154,7 +154,8 @@ public class Link {
       tries += 1
       // A computer that is asked too often by a phone that it doesn't know says only that, after a while.
       let isRefused = known?.code == "unpaired" || (known?.code == "throttled" && status.state == .refused)
-      set(isRefused ? .refused : tries > 3 || known?.code == "blocked" ? .down : .retry, known?.message ?? "", known?.code ?? "")
+      // What a limit says is said at once: the next try is up to a minute away.
+      set(isRefused ? .refused : tries > 3 || ["blocked", "limit"].contains(known?.code) ? .down : .retry, known?.message ?? "", known?.code ?? "")
       if !hurry { await pause(isRefused ? Self.longest : max(min(Self.longest, .milliseconds(500 << min(tries, 8))) * (0.5 + random() / 2), known?.wait ?? .zero)) }
       hurry = false
     }

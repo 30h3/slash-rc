@@ -86,6 +86,7 @@ public final class Connections {
   @ObservationIgnored private var watchers = 0
   @ObservationIgnored private var asking: Task<Void, Never>?
   @ObservationIgnored private var isAgain = false
+  @ObservationIgnored package static var patience = Duration.seconds(3) // for the event `manages`
 
   init(_ computer: Computer, _ phone: Phone) { (self.computer, self.phone) = (computer, phone) }
 
@@ -131,13 +132,22 @@ public final class Connections {
         case .success(let new):
           let isNew = said?.isAll == false && new.isAll
           (said, told, askedAt, failed) = (new, .now, began, nil)
-          if isNew { phone.together(with: computer).filter { !$0.takesNames }.forEach { $0.link.renew() } } // this phone manages it now. What that lets it do, only a new connection says
+          if isNew { renew() }
           if new.isAll { phone.meets(new, at: computer) }
         case .failure(let e): failed = Self.reason(e)
         }
         owned()
       } while isAgain && isLive
       asking = nil
+    }
+  }
+
+  /// This phone manages the computer now. What that lets it do comes by itself, on the connection that is there. An older computer says it only on a new one.
+  private func renew() {
+    let ways = phone.together(with: computer).map { ($0, $0.round) }
+    Task {
+      guard await elapsed(Self.patience) else { return }
+      for (way, round) in ways where !way.takesNames && way.round == round { way.link.renew() }
     }
   }
 

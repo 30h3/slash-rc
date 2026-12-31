@@ -57,6 +57,8 @@ public final class Computer: Identifiable {
   public private(set) var takesGuests = false
   /// This phone manages it, and it takes new names, and orders. One from before that never says so.
   public private(set) var takesNames = false
+  /// How it may ring: whether this phone is a guest there, by the pairing or by what the computer says itself.
+  private(set) var isRungAsGuest: Bool
   /// This phone, as the computer knows it.
   public private(set) var pairedAs = ""
   public private(set) var pairedOn: Date?
@@ -137,7 +139,7 @@ public final class Computer: Identifiable {
   @ObservationIgnored package var onEvent: (String, JSON, SessionCopy.Change?) -> Void = { _, _, _ in }
 
   package init(id: String, _ entry: Entry) {
-    (self.id, self.entry, name, cloud) = (id, entry, entry.name, entry.cloud)
+    (self.id, self.entry, name, cloud, isRungAsGuest) = (id, entry, entry.name, entry.cloud, entry.owner != nil)
     switch entry.keys {
     case .home(let keys): (way, link, me) = (.home, HomeLink(keys), keys.id)
     case .cloud(let keys): (way, link, me) = (.cloud, CloudLink(keys), keys.id)
@@ -228,6 +230,7 @@ public final class Computer: Identifiable {
     case "notice": notice(d)
     case "cloud": onCloud(Cloud(d), false)
     case "connections": onConnections()
+    case "manages" where !isGuest: manages(d)
     case "computer": call(d["computer"].text)
     case "suggestions": hearSuggestions(d)
     case "order": hearOrder(d)
@@ -250,8 +253,7 @@ public final class Computer: Identifiable {
     round += 1
     (loaded, greeted) = (true, .now)
     version = (d["version"].text ?? "").brief
-    takesGuests = d["suggestions"].isList && !isGuest
-    takesNames = takesGuests || (d["orders"].isList && !isGuest)
+    isRungAsGuest = isGuest || d["guest"].bool == true
     let device = d["device"]
     (me, pairedAs) = (device["id"].text ?? me, (device["name"].text ?? "").brief)
     pairedOn = Date(stamp: device["created"])
@@ -262,20 +264,31 @@ public final class Computer: Identifiable {
     entry.since = entry.since ?? pairedOn
     if entry != was { onChange() }
     sessions = arranged(d["sessions"].list.compactMap { Session($0, owner: owner) })
-    letIn = isGuest ? [] : d["letin"].list.compactMap(LetInThere.init)
-    settleSuggestions(d)
-    settleOrders(d)
+    settle(d)
     let known = Set(sessions.map(\.id))
     for sid in Set([conversation?.id].compactMap(\.self) + kept.map(\.id) + (again + outbox).map(\.session)) where !known.contains(sid) { closed(sid) }
     onCloud(Cloud(d["cloud"]), true)
     onHello()
   }
 
+  /// What only a phone that manages the computer gets: with the first word on a connection, or later, once somebody has said that it is their own.
+  private func settle(_ d: JSON) {
+    takesGuests = d["suggestions"].isList && !isGuest
+    takesNames = takesGuests || (d["orders"].isList && !isGuest)
+    letIn = isGuest ? [] : d["letin"].list.compactMap(LetInThere.init)
+    settleSuggestions(d)
+    settleOrders(d)
+  }
+
+  /// This phone may manage it from now on, or may not any more. What is connected there is asked anew.
+  private func manages(_ d: JSON) {
+    settle(d["on"].bool == true ? d : [:])
+    onConnections()
+  }
+
   /// Its word on Cloud, whichever way it came.
   func learn(_ word: Cloud?) {
-    let isNew = cloud?.state != "on" && word?.state == "on"
     cloud = word
-    if isNew, takesNames, !takesGuests { link.renew() } // there can be guests from now on, and only a new connection says so
     guard link.paired, entry.cloud != word?.kept else { return }
     entry.cloud = word?.kept
     onChange()

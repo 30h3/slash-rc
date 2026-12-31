@@ -32,9 +32,19 @@ import Testing
 
 @Suite("a relay that hangs up") struct HangsUpTests {
   @Test("after too many calls it is tried again within 10 to 15 seconds, and not all phones at once") func limit() {
-    let all = (0..<200).map { _ in LinkError.limit(isSpent: false, turned: 2).wait }
+    let all = (0..<200).map { _ in LinkError.limit(nil, isSpent: false, turned: 2).wait }
     #expect(all.allSatisfy { $0 >= .seconds(10) && $0 <= .seconds(15) } && Set(all).count > 100)
-    #expect([LinkError.limit(isSpent: true), .limit(isSpent: false, turned: 3)].allSatisfy { $0.wait >= .seconds(30) && $0.message.contains("today") })
+    #expect([LinkError.limit(nil, isSpent: true), .limit(nil, isSpent: false, turned: 3)].allSatisfy { $0.wait >= .seconds(30) && $0.message.contains("today") })
+  }
+
+  @Test("a relay that says which limit it was is taken at its word, whatever came before") func reason() {
+    for (isSpent, turned) in [(false, 1), (true, 0), (false, 9)] {
+      let day = LinkError.limit(.day, isSpent: isSpent, turned: turned), calls = LinkError.limit(.calls, isSpent: isSpent, turned: turned)
+      #expect(day.message == "This computer has sent all that it can through slash-rc Cloud today. It goes on after midnight UTC. This phone keeps trying.")
+      #expect(calls.message == "Many connections at once. Trying again within a minute." && [day, calls].allSatisfy { $0.wait >= .seconds(30) && $0.wait <= .seconds(60) })
+    }
+    let taps = [RelayError.Limit.day, .calls, nil].map { LinkError(relay: RelayError(code: 4429, limit: $0)).message }
+    #expect(taps == ["This computer has sent all that it can through slash-rc Cloud today. Try again after midnight UTC.", "Many connections at once. Try again in a minute.", "Many connections at once. Try again in a few seconds."])
   }
 }
 
@@ -136,6 +146,40 @@ import Testing
     for name in ["bob", "a-b-c", "x23456789012345678901", "bo", "Bob", "b\u{043E}b", "bob\u{202E}", "bob\u{200B}", "-bob", "bob-", "a--b", "bob taps Accept to allow", ""] {
       #expect(name.asUser == (Words.handle(name) == name && !name.isEmpty ? name : "somebody"), "\(name)")
     }
+  }
+}
+
+@MainActor
+@Suite("a phone that may manage a computer from now on") struct ManagesTests {
+  private func start(_ owner: String? = nil) -> (Phone, Computer) {
+    let phone = Phone(name: "Phone", keys: MemoryKeys())
+    var entry = Entry(name: "studio", keys: .home(HomeKeys(base: URL(string: "http://192.0.2.7:9480")!, id: "aaaaaaaaaaaa", key: .random(32))))
+    entry.owner = owner
+    let c = phone.add("n", entry)
+    c.link.onStatus(Link.Status(state: .live))
+    c.link.onEvent("hello", ["computer": "studio", "sessions": [["sid": "s", "online": true, "state": "idle"]]])
+    return (phone, c)
+  }
+  private let more: JSON = [
+    "on": true, "orders": [], "letin": [["kind": "own", "name": "Tablet", "at": JSON(Int(Date.now.timeIntervalSince1970 * 1000))]],
+    "suggestions": [["sid": "s", "list": [["id": "a", "text": "Push it", "user": "bob", "at": JSON(Int(Date.now.timeIntervalSince1970 * 1000)), "until": JSON(Int(Date.now.timeIntervalSince1970 * 1000) + 3_600_000)]]]],
+  ]
+
+  @Test("has at once what it would have after a new connection, and has it no more once it may not") func event() {
+    let (_, c) = start(), round = c.round
+    #expect(!c.takesGuests && !c.takesNames)
+    c.link.onEvent("manages", more)
+    #expect(c.takesGuests && c.takesNames && c.suggestions(for: "s").map(\.text) == ["Push it"] && c.arrivals.count == 1 && c.round == round)
+    c.link.onEvent("manages", ["on": false])
+    #expect(!c.takesGuests && !c.takesNames && c.suggestions(for: "s").isEmpty && c.arrivals.isEmpty)
+    c.link.onEvent("manages", ["on": true, "orders": [], "letin": []])
+    #expect(!c.takesGuests && c.takesNames, "a computer that can't have guests")
+  }
+
+  @Test("a computer where it is a guest can't say that") func guest() {
+    let (_, c) = start("bob")
+    c.link.onEvent("manages", more)
+    #expect(!c.takesGuests && !c.takesNames && c.suggestions(for: "s").isEmpty && c.arrivals.isEmpty)
   }
 }
 

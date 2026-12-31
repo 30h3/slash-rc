@@ -20,8 +20,9 @@ test("a guest comes in by a number: no name of a computer shows there, nothing i
   assert.deepEqual(await ada.do("candidates", { on: w.on }), [["bob", "not in", null]]);
   const { did, door } = await w.comes();
   assert.deepEqual([did.phone, did.on.sort(), did.refused], ["@bob", ["den", "studio"], []]);
-  assert.equal(door.is, "in");
+  assert.deepEqual([door.is, door.from], ["in", "@ada"]);
   assert.doesNotMatch(JSON.stringify([door, bob.news]), /studio|den\b/, "bob's phone hears no name of a computer");
+  assert.deepEqual(bob.news.filter((m) => m.e === "in").map((m) => m.from).filter((x) => x !== "@ada"), []);
   const sees = await until(async () => { const x = await bob.do("own and shared"); return x.visited.length === 2 && x.visited.every((v) => v[2] === "Connected") && x; }, "both computers");
   assert.deepEqual([sees.own, sees.shared, sees.machines, sees.headings, sees.visited.map((v) => v.slice(0, 2)), sees.only], [[], [], [], [], [["@ada", "ada"], ["@ada", "ada"]], true]);
   await until(async () => (await ada.do("candidates", { on: w.on }))[0][1] === "in", "ada's phone to know");

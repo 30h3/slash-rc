@@ -26,12 +26,14 @@ import Testing
 
   // test/push-service.test.mjs has the same example. A change here breaks every phone that is out there.
   @Test("comes out the same as in the push service's tests") func example() throws {
-    let made = try service.address(for: computer, token: Self.token, mark: Self.mark, isDevelopment: false, at: Self.day, own: Self.key(0x11))
+    let made = try service.address(for: computer, asGuest: false, token: Self.token, mark: Self.mark, isDevelopment: false, at: Self.day, own: Self.key(0x11))
     #expect(made == "https://push.example.org/1/AQQCF-YX8LZEOSgnj5aZnmmiOk8sFSvfbWzfZuW4AoLU7RlKfevLl3EtLdo8qFqodlpW9F_HWFmWUvKJfGUwbleUR-wzl9n4J3yUgJc0r-8IDu4eTcEPlPEaciIOLz4LwWvpJIDmkWAr0nqOtY6lM-APe3v0H6I0paYR9DQHvesn-V_IxuNtwphbZ00M")
+    let guests = try service.address(for: computer, asGuest: true, token: Self.token, mark: Self.mark, isDevelopment: false, at: Self.day, own: Self.key(0x11))
+    #expect(guests == "https://push.example.org/2/AQQCF-YX8LZEOSgnj5aZnmmiOk8sFSvfbWzfZuW4AoLU7RlKfevLl3EtLdo8qFqodlpW9F_HWFmWUvKJfGUwbleUcXb0yL-OIzKTRGHN2AgjfwSI_oMA1u2bN7gdtM_FkaTg4DD3ktEuLis9pkHFmpwVq2-Njl3gJ6-mT4RyDX7pNy9iH8LTxt5g0OgR", "where this phone is a guest")
   }
 
   @Test("each has a key of its own, and any clock and any token will do") func others() throws {
-    func address(_ date: Date, _ token: Bytes = PushTests.token) throws -> String { try service.address(for: computer, token: token, mark: Self.mark, isDevelopment: true, at: date) }
+    func address(_ date: Date, _ token: Bytes = PushTests.token) throws -> String { try service.address(for: computer, asGuest: false, token: token, mark: Self.mark, isDevelopment: true, at: date) }
     let one = try address(Self.day), two = try address(Self.day)
     #expect(try one != two && opened(one) == opened(two))
     #expect(try opened(one) == [1, 1, 123] + SHA256.hash(data: computer).prefix(16) + Self.mark + Self.token)

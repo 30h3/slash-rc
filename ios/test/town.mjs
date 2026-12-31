@@ -15,6 +15,8 @@ export const LINES = [user(1, "Hello"), say(2, "m2", "Hi there.")], OCTOCAT = { 
 
 // Computers in octocat's account, each with a session that is open through Cloud, and what is between them and everybody's phones.
 export class Town {
+  static config = {}; // more for the computers
+
   static async start(t, ...names) {
     const w = Object.assign(new this(), { a: await Accounts.start(t), rig: await Rig.start(WANTS_PASS), computers: {}, ends: [] });
     t.after(async () => { for (const end of w.ends) await end(); await w.rig.stop(); });
@@ -28,7 +30,7 @@ export class Town {
 
   // One that is in no account yet.
   async computer(name) {
-    const d = this.computers[name] = await Daemon.start({ ...named(name), cloud: { relay: this.rig.url, app: `${ORIGIN}/`, account: this.a.url } });
+    const d = this.computers[name] = await Daemon.start({ ...this.constructor.config, ...named(name), cloud: { relay: this.rig.url, app: `${ORIGIN}/`, account: this.a.url } });
     this.ends.push(() => d.stop());
     await d.session("atlas", { scope: "cloud", lines: LINES });
     return d;
