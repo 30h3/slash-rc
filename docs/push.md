@@ -17,7 +17,7 @@ the address of such a server.
 
 | | Learns | Doesn't learn |
 |---|---|---|
-| The push service | That a computer at this internet address rang this iPhone, when, and with which of the three sentences. It could tell that it is the same computer as before, also on another network, by the key that signs | Its name, and which session, project or tool it was about, and what is wanted. It can't be told: a request with content is refused |
+| The push service | That a computer at this internet address rang this iPhone, when, and with which of the three sentences. It could tell that it is the same computer as before, also on another network, by the key that signs, and by the kind of address whether this iPhone is a guest there | Its name, whose it is, and which session, project or tool it was about, and what is wanted. It can't be told: a request with content is refused |
 | Apple | That slash-rc on this iPhone got that sentence, and when. A mark tells one of your computers from another, so Apple can count them | Which computers these are, and the rest |
 | Your computer | A sealed address for each phone, which only the push service can open, and a name for the phone that is for this computer alone | Where the phone is at Apple |
 
@@ -40,7 +40,7 @@ To your computer the service is one more push service of a browser ([RFC 8030](h
 [RFC 8292](https://www.rfc-editor.org/rfc/rfc8292)), so it needs nothing new for it. What is different is where the address comes from: the
 phone makes it by itself, one for each computer, and the service keeps none.
 
-`https://push.slash-rc.ai/1/` and then, in base64url:
+`https://push.slash-rc.ai/1/` (or `/2/`, see "Which sentence") and then, in base64url:
 
 | Bytes | What |
 |---|---|
@@ -72,11 +72,16 @@ the app asks again the next time it connects, because a restart of slash-rc woul
 ## Which sentence
 
 The address as it is says that a session needs somebody. With `/shared` behind it, or `/suggested`, it is one of the other two. Any other word is 404. A server
-from before these two says 404 to them as well, and no computer forgets an address for that. The phone makes one address, and knows nothing of these words.
+from before these two says 404 to them as well, and no computer forgets an address for that.
+
+**A guest's address.** For a computer where this iPhone is only a guest, the app makes an address of a second kind: `/2/` in the place of `/1/`, and `slash-rc push 2` as the info of what seals it.
+Everything else is the same. It is good for `/shared` alone, and anything else gets 403. So somebody else's computer can't ring with "A session needs your attention.", and because the kind is part of the
+key, nobody can turn one kind into the other. A server from before this says 404 to all of `/2/`: that phone doesn't ring until the server is a newer one, and nothing is lost. Addresses of the first kind that a guest's
+app has given out before are good for all three sentences until they are 45 days old.
 
 ## What gets through
 
-A `POST` without content, to an address with nothing or one of these two words behind it, with a `TTL`, signed by the computer for this service and for no longer than a day, to an address that is for this
+A `POST` without content, to an address with nothing or one of these two words behind it, as far as its kind allows, with a `TTL`, signed by the computer for this service and for no longer than a day, to an address that is for this
 computer. Not more than 60 a minute from one internet address (for IPv6 its first 64 bits) and 12 from one computer to one phone, as counted at each
 of Cloudflare's places. Nothing else reaches Apple. The answers are those of a browser's service: 201, 429 and 503 for later, and 410 once the app
 has gone from the phone, or if the address is too old, or from a day that is still to come. Only after 410 does a computer forget an address. No

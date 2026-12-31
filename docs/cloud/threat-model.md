@@ -159,7 +159,9 @@ to the four known push services and to slash-rc's own, over HTTPS, with the addr
 registered "endpoint" can't be used to reach your router, your NAS or a cloud metadata service. The [iPhone app's address](../push.md) is
 sealed by the phone for that service and bound to the computer it was made for: the computer can't tell where it leads, and nobody else can use a
 copy. The service keeps nothing, so it can't take an address back: a computer that was unpaired without hearing of it, or somebody who has its files,
-can ring the phone with the same sentence until the address is 45 days old, while notifications are on there.
+can ring the phone with the same sentence until the address is 45 days old, while notifications are on there. An address that a guest's iPhone app gives to somebody else's computer is
+good for "Someone shared a session with you." and nothing else, once the app makes those of the second kind. So the service can tell that this iPhone is a guest there, and not whose computer it is.
+A browser's push service has no such thing: whoever's computer a browser is a guest at can ring there, with the words that the web app has for it.
 
 ## Local mode is different
 
