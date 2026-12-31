@@ -516,7 +516,7 @@ test("what a phone has opened in a chat app ends with that phone, whichever way 
     // Both ways of a phone are one, and it is kept, for a restart.
     assert.deepEqual(await opened(), { atlas: { slack: PHONE.id }, borealis: { slack: PHONE.id }, cirrus: { slack: TABLET.id }, fornax: { slack: TABLET.id } }, what);
     assert.deepEqual(["atlas", "borealis", "cirrus", "dorado", "electra", "fornax"].map((sid) => readSession(sid).opened?.slack), [PHONE.id, PHONE.id, TABLET.id, undefined, undefined, TABLET.id]);
-    await until(() => ["atlas", "borealis"].every(thread), "the threads");
+    await until(() => ["atlas", "borealis", "cirrus"].every(thread), "the threads");
 
     const told = await end(c);
     if (told) assert.deepEqual(told, { ok: true, unwritten: false, closed: ["atlas", "borealis"].map((sid) => ({ sid, title: title(sid), place: "slack" })), others: 0 }, what);

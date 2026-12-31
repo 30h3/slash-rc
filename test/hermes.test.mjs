@@ -948,6 +948,7 @@ test("a message from the phone: at once, before the next step, or after the turn
   h.done(key, RAN("ok"));
   h.end("complete", "All fine.");
   await is("idle");
+  await until(() => !news(9).some((x) => x.startsWith("msg: ")), "it to be read"); // which can show a moment after the end of the turn
   assert.deepEqual([told(), news(9)], ["working (done) idle", ["user: Run the tests.", "tool: terminal done, ok", "user (phone): And the docs", "assistant: All fine.", "turn: over"]]);
 
   // Kept for later. Those that waited go in together, and stay apart on the phone.

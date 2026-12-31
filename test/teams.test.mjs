@@ -44,6 +44,8 @@ async function world(t, { dir = tempDir(), core, server, show = "answers", ms = 
     },
     // The first message of a session, which its thread hangs from, once this side knows of it as well.
     root: (title = "atlas") => until(() => server.roots().findLast((m) => look(m.activity).startsWith(`${title}\nExample Tool`) && store.threads.some((x) => x.kept.ref === `${ADA.id}/${m.id}`)), "the first message"),
+    // Every request is there, and this side knows it as well: what is written before that isn't taken as the answer.
+    there: () => until(() => [...chat.threads.values()].every((x) => [...x.asks.values()].every((a) => !a.card || a.ref)), "Teams to say that the request is there"),
   };
 }
 
@@ -257,7 +259,7 @@ describe("Teams", { concurrency: 30 }, () => {
     await until(() => server.texts(id).filter((x) => /word/.test(x)).length === 2, "two messages");
   });
 
-  scene("questions: a tap where that will do, a form for more, or words in the thread", {}, async ({ core, server, pair, root }) => {
+  scene("questions: a tap where that will do, a form for more, or words in the thread", {}, async ({ core, server, pair, root, there }) => {
     const s = session(core), ask = (questions) => s.asks({ ask: "question", tool: "ask", input: { questions } });
     await pair();
     const { id } = await root();
@@ -269,6 +271,7 @@ describe("Teams", { concurrency: 30 }, () => {
 
     const b = ask([{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }] }]);
     await server.next("Blue", m);
+    await there();
     await server.write(ADA, "Green, please", { root: id });
     assert.deepEqual((await b.result).answers, { "Which one?": "Green, please" });
 
