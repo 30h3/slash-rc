@@ -29,7 +29,7 @@ struct Listed<End: View>: View {
   }
 }
 
-/// Two buttons side by side, or one below the other if the letters are large.
+/// Buttons side by side, or one below the other if the letters are large: beside each other they would break in the middle of a word.
 struct Both<Buttons: View>: View {
   @ViewBuilder let buttons: Buttons
   @Environment(\.dynamicTypeSize) private var type

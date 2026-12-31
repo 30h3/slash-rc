@@ -109,7 +109,12 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await h.sees(/you, sent on by ben/, 20e3); // in place of the card
     await h.tap(MENU);
     await text("From the beginning").catch(() => {});
-    await shots("13-guest-menu");
+    await shots("13-guest-menu", "Report ben");
+    await press("Report ben");
+    await h.sees("Report @ben");
+    await text("ben is made up. This only shows how it works.");
+    assert.ok(!(await h.screen()).some((e) => e.name === "Block"), "there is nobody to block");
+    await shots("14-report-demo");
     await close();
     await h.tap("Back to sessions");
     await h.tap("Leave the demo");
@@ -241,6 +246,7 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await h.tap("bob", { part: true });
     await text("Guests can watch what you share with them, and make suggestions.");
     await shots("28-guest");
+    await shots("28-guest-report", "Report bob");
     await close();
   });
 
@@ -284,5 +290,63 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await h.tap("Suggest");
     await until(async () => (await bob.do("own and shared")) && (await den.call("GET", "/local/status")), "it to go");
     await h.sees(/Waiting for bob/);
+  });
+
+  await step("somebody is reported from where they share, from their page and from their request, and blocked there", async () => {
+    await h.tap(MENU);
+    await shots("50-guest-menu", "Report bob");
+    await press("Report bob");
+    await h.sees("Report @bob");
+    await text(/We can’t read sessions or suggestions/);
+    await shots("51-report");
+    await shots("52-report-block", "Block");
+    // A simulated iPhone has no app for mail.
+    await press("Write a mail");
+    await h.sees(/^This iPhone couldn’t open an app for mail/);
+    await shots("53-no-mail", "Copy the address");
+    await press("Copy the address");
+    await h.sees("Copied", 5e3, "button");
+    assert.equal(h.simctl("pbpaste").trim(), "hello@slash-rc.ai");
+    await close();
+    await h.tap("Back to sessions");
+    await h.tap("Connections");
+    await to("Add someone by user name");
+    await h.tap("@bob", { part: true });
+    await h.sees("End connection", 5e3, "button");
+    await shots("54-person", "Report");
+    await press("Report");
+    await h.sees("Report @bob");
+    await close();
+    // Somebody new asks.
+    const cyd = new Phone("iPhone app"), CYD = { login: "cyd-there", id: 583299 };
+    t.after(() => cyd.do("stop waiting"));
+    await cyd.do("service", { at: open, app: origin, relay: rig.url, name: "iPhone app" });
+    [a.jar, plain] = [{}, open];
+    await Promise.all([cyd.do("sign in"), signsIn(cyd, a, 0, { as: CYD.login, id: CYD.id })]);
+    plain = "";
+    assert.equal(await cyd.do("pick a name", { name: "cyd" }), true);
+    await cyd.do("ask them", { name: "ada" });
+    await h.tap("Sessions");
+    await h.tap("Connections");
+    await to("Report");
+    await shots("55-request", "Accept");
+    // Side by side they would break in the middle of a word when the letters are large.
+    h.set("content_size", "accessibility-extra-extra-extra-large");
+    await sleep(1500);
+    await to("Decline");
+    const all = await h.screen(), [one, other] = ["Accept", "Decline"].map((name) => all.find((e) => e.kind === "button" && e.name === name).at);
+    assert.ok(other[1] >= one[1] + one[3], `one below the other: ${one} and ${other}`);
+    h.set("content_size", "large");
+    await sleep(1500);
+    await press("Report");
+    await h.sees("Report @cyd");
+    await press("Block");
+    await text("Block @cyd?");
+    if (pictures) h.shot(path.join(pictures, "56-block-light.png"));
+    await h.press("Block");
+    await text("@cyd is blocked.");
+    await shots("57-blocked", "@cyd is blocked.", "text");
+    await close();
+    await h.gone("Accept");
   });
 });

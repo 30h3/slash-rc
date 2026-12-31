@@ -37,7 +37,7 @@ struct ReportSheet: View {
       }
       VStack(alignment: .leading, spacing: 10) {
         Say(verbatim: Report.otherwise)
-        Text(verbatim: Report.address).style(Theme.body, bold: true).foregroundStyle(Theme.ink).textSelection(.enabled)
+        Text(verbatim: Report.address).style(Theme.body, bold: true).foregroundStyle(Theme.ink).lineLimit(1).minimumScaleFactor(0.5).textSelection(.enabled) // in one line: its hyphen isn't one of a line's end
         Button(isCopied ? "Copied" : "Copy the address") {
           UIPasteboard.general.string = Report.address
           isCopied = true

@@ -5,15 +5,16 @@ import SwiftUI
 struct NameOffer: View {
   let account: Account
   @Environment(\.show) private var show
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     if account.offersName {
       VStack(alignment: .leading, spacing: 10) {
         Text("Pick a user name").style(Theme.body, bold: true).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
         Say("It’s what somebody types to share a session with you.")
-        HStack(spacing: 8) {
-          Button("Later", action: account.later).buttonStyle(.panel())
-          Button("Pick one") { show(.name) }.buttonStyle(.panel(.main))
+        Both {
+          Button("Later", action: account.later).buttonStyle(.panel(isWide: type.isAccessibilitySize))
+          Button("Pick one") { show(.name) }.buttonStyle(.panel(.main, isWide: type.isAccessibilitySize))
         }
       }
       .padding(Theme.side)
@@ -28,6 +29,7 @@ struct NameOffer: View {
 struct PeoplePart: View {
   let account: Account
   @Environment(\.show) private var show
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     let people = account.people
@@ -71,10 +73,10 @@ struct PeoplePart: View {
                 Spacer(minLength: 0)
                 if let name = one.name { Button("Report") { show(.report(name)) }.buttonStyle(.panel(.text, style: Theme.second)).accessibilityHint(Text(verbatim: one.title)) }
               }
-              HStack(spacing: 8) {
-                button("Accept", .accept, one, people, look: .main)
-                button("Decline", .decline, one, people)
-                button("Block", .block, one, people)
+              Both {
+                button("Accept", .accept, one, people, look: .main, isWide: type.isAccessibilitySize)
+                button("Decline", .decline, one, people, isWide: type.isAccessibilitySize)
+                button("Block", .block, one, people, isWide: type.isAccessibilitySize)
               }
             }
             .padding(.vertical, 12)
@@ -96,8 +98,8 @@ struct PeoplePart: View {
     }
   }
 
-  private func button(_ words: LocalizedStringKey, _ deed: People.Deed, _ one: People.Someone, _ people: People, look: PanelButton.Look = .other) -> some View {
-    Button(words) { Task { await people.does(deed, one) } }.buttonStyle(.panel(look)).disabled(people.busy.contains(one.id)).accessibilityHint(Text(verbatim: one.title))
+  private func button(_ words: LocalizedStringKey, _ deed: People.Deed, _ one: People.Someone, _ people: People, look: PanelButton.Look = .other, isWide: Bool = false) -> some View {
+    Button(words) { Task { await people.does(deed, one) } }.buttonStyle(.panel(look, isWide: isWide)).disabled(people.busy.contains(one.id)).accessibilityHint(Text(verbatim: one.title))
   }
 }
 
@@ -117,11 +119,10 @@ struct NameSheet: View {
         NameField(name: $name, isTyping: $isTyping, label: "User name", onSubmit: take)
         Say("3 to 20 letters, digits and hyphens. Capital letters count as small ones.")
         if let problem = account.nameProblem ?? account.waitsForName { Problem(problem) }
-        HStack(spacing: 8) {
+        Both {
           Button("Cancel") { show(nil) }.buttonStyle(.panel(isWide: true))
           Button(account.isNaming ? "One moment…" : had == nil ? "Take this name" : "Change it", action: take).buttonStyle(.panel(.main, isWide: true)).disabled(account.isNaming || name.isEmpty || account.waitsForName != nil)
         }
-        .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 4)
       }
       Say("You can change it, once in 7 days, and have 5 names in 90 days. Nobody can search for it.")
