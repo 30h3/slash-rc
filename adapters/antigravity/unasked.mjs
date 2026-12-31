@@ -34,8 +34,9 @@ export function asks(agy, transcriptPath) {
     const root = rootOf(transcriptPath), file = path.join(root, "settings.json"), good = (mode) => ["", "request-review", "proceed-in-sandbox", "strict"].includes(mode);
     if (!good(JSON.parse(fs.readFileSync(file, "utf8")).toolPermission ?? "")) return false;
     if ([fs.statSync(file), fs.lstatSync(file)].every((s) => Math.max(s.mtimeMs, s.ctimeMs) < began)) return true;
-    const log = fs.readFileSync(openFiles(agy).find((f) => /\/log\/cli-[^/]*\.log$/.test(f)), "utf8");
-    if (!good(/^I.* CLI settings initialized: .*\btoolPermission=(.*)$/m.exec(log)[1])) return false; // the first one: nothing of the model's comes before it
+    const logs = fs.realpathSync(path.join(root, "log")), log = fs.readFileSync(openFiles(agy).find((f) => path.dirname(f) === logs && /^cli-.*\.log$/.test(path.basename(f))), "utf8");
+    // Everything in the log that looks like it has to be good: a folder's name is in there as well, and can have line breaks and any words in it.
+    if (!/^I.* CLI settings initialized: .*\btoolPermission=/m.test(log) || ![...log.matchAll(/toolPermission=(\S*)/g)].every(([, mode]) => good(mode))) return false;
     const typed = fs.readFileSync(path.join(root, "history.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.timestamp >= began);
     return typed.length > 0 && !typed.some((l) => /^\s*\/(config|settings)\b/.test(l.display)); // at least /slash-rc is in there
   } catch {

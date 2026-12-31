@@ -1330,6 +1330,35 @@ test("slash-rc's own command vanishes while the phone is asked: a refusal holds,
   fs.renameSync(`${launcher}.gone`, launcher);
 });
 
+test("uninstalling while slash-rc is gone: not while an agy that was shared is still there, and what an old one left is no reason", async (t) => {
+  const { agy, sid, state, own, cli, config, beside } = await installed(t), there = () => fs.existsSync(path.join(config, "plugins", "slash-rc", "hook.sh"));
+  const on = path.join(state, "on", `${sid}.json`), daemon = () => Number.parseInt(fs.readFileSync(path.join(state, "rcd.pid"), "utf8"), 10);
+  agy.type("/slash-rc");
+  await until(() => agy.screen[0] && agy.waiting.size, "the card, and agy to wait", 20e3);
+  const p = await own.phone();
+  await p.open(sid);
+  agy.model.push({ calls: [RUN("npm run one")] }, "Fine.");
+  await p.send("Go on");
+  await until(() => p.asks()[0], "the prompt");
+  const kept = await until(() => { const s = JSON.parse(fs.readFileSync(on, "utf8")); return s.born && s; }, "the session to be written down");
+  process.kill(daemon(), "SIGSTOP"); // it doesn't answer
+  const hangs = cli("uninstall", "antigravity");
+  process.kill(daemon(), "SIGKILL");
+  const gone = cli("uninstall", "antigravity");
+  for (const r of [hangs, gone]) assert.deepEqual([r.status, there()], [1, true], r.said);
+  assert.match(gone.said, /slash-rc doesn't answer, so it can't tell whether Antigravity CLI is still at work there\. Close agy, or type .*restart/);
+
+  // Later, when that agy has long ended: its number may be another program's by now.
+  process.kill(beside(), "SIGKILL");
+  await until(() => !agy.prompts.length || agy.prompts.shift().resolve("no") || true, "agy to go on");
+  agy.esc();
+  await until(() => !agy.loop, "the end of the turn");
+  for (const f of fs.existsSync(path.join(state, "refused")) ? fs.readdirSync(path.join(state, "refused")) : []) fs.unlinkSync(path.join(state, "refused", f));
+  fs.writeFileSync(on, JSON.stringify({ ...kept, pid: process.pid, born: "Thu Jan  1 00:00:00 1970" }));
+  const r = cli("uninstall", "antigravity");
+  assert.deepEqual([r.status, there(), fs.existsSync(on)], [0, false, false], r.said);
+});
+
 test("a refusal that nobody has taken back goes with its agy, and no other agy pays for it", async (t) => {
   const { agy, state } = await installed(t), dir = path.join(state, "refused"), mark = (k) => path.join(dir, `${idOf(k)}.json`), launcher = path.join(state, "slash-rc"), ran = path.join(state, "ran");
   const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }), ended = spawnSync("true");
@@ -1633,7 +1662,7 @@ test("whether agy asks when a hook tells it to: only if that is certain", async 
   }
   // agy writes there itself, as when somebody trusts a folder. What it started with is in its log, and what was typed since in its history.
   const log = path.join(root, "log", "cli-1.log"), history = path.join(root, "history.jsonl"), typed = (...list) => fs.writeFileSync(history, list.map(([display, ms]) => `${JSON.stringify({ display, timestamp: ms })}\n`).join(""));
-  const started = (mode) => `I1231 03:19:48.026130       1 cli_setting_manager.go:114] CLI settings initialized: permissions={[command(toolPermission=strict)] []}, toolPermission=${mode}\n`;
+  const started = (mode) => `I1231 03:19:48.026130       1 cli_setting_manager.go:114] CLI settings initialized: permissions={[command(ls)] []}, toolPermission=${mode}\n`;
   fs.mkdirSync(path.dirname(log));
   const fd = fs.openSync(log, "w"), agy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: ["ignore", fd, "ignore"] }), now = Date.now(), before = now - 60e3;
   fs.closeSync(fd);
@@ -1657,6 +1686,11 @@ test("whether agy asks when a hook tells it to: only if that is certain", async 
     typed(shared);
     settings(trusts);
     assert.equal(asks(agy.pid, at), true);
+    // agy writes down the folder's name before that, as it is.
+    for (const real of [started("always-proceed"), started("always-proceed").replace("command(ls)", "command(a\nb)")]) {
+      fs.writeFileSync(log, `I1231 03:19:48.0 1 workspace.go:1] workspace: /work/x\n${started("request-review")}${real}`);
+      assert.equal(asks(agy.pid, at), false, "a folder whose name looks like that line");
+    }
     fs.writeFileSync(log, "");
     assert.equal(asks(agy.pid, at), false, "a log that says nothing about it");
     fs.rmSync(history);
