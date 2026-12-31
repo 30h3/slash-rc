@@ -11,6 +11,7 @@ import { Metrics } from "./metrics.mjs";
 
 export const PROTOCOL = "slash-rc.v1";
 export const CLOSE = { DONE: 1000, RESTART: 1001, BUSY: 1013, BAD: 4400, WHO: 4401, SHUT: 4403, AWAY: 4404, SLOW: 4408, REPLACED: 4409, LIMIT: 4429, TAKEN: 4430 };
+const WHY = { DAY: "day", CALLS: "calls" }; // which limit, for a phone that the computer lets in: until midnight UTC, or for a moment
 
 const FRAME = 65535; // the longest message of any kind
 const TALK = 4096; // the longest one meant for the relay itself
@@ -244,7 +245,8 @@ export class Relay {
     const r = this.rooms.get(room);
     if (!r || !(as === "phone" ? r.phones.has(c.key) : r.pair?.key === c.key && r.pair.until > now())) return this.close(c, CLOSE.AWAY);
     const same = [...r.conns].filter((x) => x.role === as && x.key === c.key);
-    if (this.spent(r) || (as === "pair" && same.length >= 3)) return this.close(c, CLOSE.LIMIT);
+    if (this.spent(r)) return this.close(c, CLOSE.LIMIT, WHY.DAY);
+    if (as === "pair" && same.length >= 3) return this.close(c, CLOSE.LIMIT, WHY.CALLS);
     if (as === "phone") for (const x of same) this.close(x, CLOSE.REPLACED);
     c.room = r;
     r.conns.add(c);
@@ -257,7 +259,7 @@ export class Relay {
     const r = c.room, own = r.own.get(c.key);
     if (!own?.pay(1) && !r.rest.pay(1)) {
       const wait = Math.ceil(Math.min(own?.until(1) ?? Infinity, r.rest.until(1)));
-      if (now() + wait > until) return this.close(c, CLOSE.LIMIT);
+      if (now() + wait > until) return this.close(c, CLOSE.LIMIT, WHY.CALLS);
       c.timer = setTimeout(() => this.call(c, until), wait);
       return;
     }
@@ -287,7 +289,7 @@ export class Relay {
     (to.role === "link" ? c : to).moved += n;
     this.metrics.add("forwarded_bytes_total", n, to.role === "link" ? 'to="computer"' : 'to="phone"');
     this.metrics.add("forwarded_frames_total", 1, to.role === "link" ? 'to="computer"' : 'to="phone"');
-    if (this.spent(r, n)) return this.close(to.role === "link" ? c : to, CLOSE.LIMIT);
+    if (this.spent(r, n)) return this.close(to.role === "link" ? c : to, CLOSE.LIMIT, WHY.DAY);
     if (r.budget.take(n + EACH) > 0 && !c.holds.has("room")) {
       this.hold(c, "room");
       // What had already come in when it was held is still passed on, and may have cost more than there was.
@@ -349,12 +351,12 @@ export class Relay {
 
   // ---------------------------------------------------------------- going out
 
-  close(c, code) {
+  close(c, code, why = "") {
     if (c.state === "over") return;
     c.state = "over"; // nothing it still sends counts
-    if (this.draining) code = CLOSE.RESTART;
+    if (this.draining) [code, why] = [CLOSE.RESTART, ""];
     this.metrics.add("closed_total", 1, `code="${code}"`);
-    c.ws.close(code);
+    c.ws.close(code, why);
     this.leave(c);
   }
 
