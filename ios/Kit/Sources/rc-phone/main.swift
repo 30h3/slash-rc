@@ -383,6 +383,27 @@ func act(_ m: JSON) async throws -> JSON {
       "person": JSON(a.person?.words), "doing": a.doing.map { .text("\($0)") } ?? .null, "problem": JSON(a.problem), "gone": JSON(a.gone?.words), "page": .text(a.page.absoluteString),
       "kept": .bool(kept[m["as"].text ?? ""]?.entries()["account"] != nil),
     ]
+  // Their user name, and the people that they are connected with. "about": what somebody does about one of them.
+  case "user name":
+    let a = try account(m)
+    if m["look"].bool == true { await a.look() }
+    return ["handle": JSON(a.person?.handle), "offers": .bool(a.offersName), "waits": JSON(a.waitsForName), "problem": JSON(a.nameProblem)]
+  case "pick a name": return .bool(try await account(m).pick(m["name"].text ?? ""))
+  case "later": try account(m).later()
+  case "people":
+    let all = try account(m).people
+    if m["look"].bool == true { await all.look() }
+    func list(_ some: [People.Someone]) -> JSON { .list(some.map { .text($0.title) }) }
+    return [
+      "connected": list(all.connected), "asks": list(all.asks), "more": JSON(all.more), "asked": list(all.asked), "blocked": list(all.blocked), "known": .bool(all.isKnown), "trouble": JSON(all.trouble), "problem": JSON(all.problem),
+      "ids": all.connected.reduce([:]) { $0.with($1.name ?? "", .text($1.id)) }, "days": .list((all.connected + all.asks + all.asked + all.blocked).map { JSON($0.since?.formatted(.iso8601.year().month().day())) }),
+    ]
+  case "ask them": return try await account(m).people.ask(m["name"].text ?? "").map { .text("\($0)") } ?? .null
+  case "about them":
+    let all = try account(m).people
+    guard let deed = People.Deed(rawValue: m["what"].text ?? ""), let one = (deed == .unblock ? all.blocked : all.connected + all.asks + all.asked).first(where: { $0.title == m["who"].text }) else { throw LinkError(message: "There is nobody like that.", code: "nobody") }
+    return .bool(await all.does(deed, one))
+
   // A computer that is in no account: yes and no.
   case "add it": phone(m).add(with: m["with"].text.flatMap(Account.Way.init) ?? .github)
   case "stop pairing": phone(m).stopPairing()

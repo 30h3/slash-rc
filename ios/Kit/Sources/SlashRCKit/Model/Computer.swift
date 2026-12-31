@@ -53,6 +53,8 @@ public final class Computer: Identifiable {
   /// It has said what it shares, at least once.
   public private(set) var loaded = false
   public private(set) var version = ""
+  /// Somebody else can be a guest there, and this phone manages who. A computer from before guests never says so.
+  public private(set) var takesGuests = false
   /// This phone, as the computer knows it.
   public private(set) var pairedAs = ""
   public private(set) var pairedOn: Date?
@@ -218,6 +220,7 @@ public final class Computer: Identifiable {
     round += 1
     (loaded, greeted) = (true, .now)
     version = (d["version"].text ?? "").brief
+    takesGuests = d["suggestions"].isList && d["guest"].bool != true
     let device = d["device"]
     (me, pairedAs) = (device["id"].text ?? me, (device["name"].text ?? "").brief)
     pairedOn = Date(stamp: device["created"])

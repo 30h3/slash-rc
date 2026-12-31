@@ -3,7 +3,7 @@
 import http from "node:http";
 import https from "node:https";
 import { handle } from "../../accounts/src/accounts.mjs";
-import { RELAY_KEY, WEB_APP, service } from "../../accounts/test/support.mjs";
+import { APPLE, RELAY_KEY, WEB_APP, service } from "../../accounts/test/support.mjs";
 import { freePort, sleep } from "../../test/support/daemon.mjs";
 import { named } from "./world.mjs";
 
@@ -32,8 +32,8 @@ export class Accounts {
     port ??= await freePort();
     Object.assign(a, { github: tls ? await listen((req, res) => a.page(req, res)) : GITHUB, heard: [], said: [], open: new Map(), isAway: false, lose: "", losesHalf: false, asked: {}, ahead: 0, instead: {}, first: {}, jar: {} });
     a.url = await listen((req, res) => a.answer(req, res), port);
-    a.s = service({ ORIGIN: a.url, APPS: { ios: BACK, web: WEB_APP }, GITHUB_SITE: a.github });
-    a.s.time = { get now() { return Date.now() + a.ahead; }, clock: () => Date.now() + a.ahead, sleep };
+    a.s = service({ ORIGIN: a.url, APPS: { ios: BACK, web: WEB_APP }, GITHUB_SITE: a.github, APPLE });
+    a.s.time = a.s.apple.time = { get now() { return Date.now() + a.ahead; }, clock: () => Date.now() + a.ahead, sleep };
     return a;
   }
 
@@ -50,7 +50,7 @@ export class Accounts {
     if (this.instead[name]) return this.instead[name]({ body, headers: req.headers }, res);
     const later = [], request = new Request(`${this.url}${req.url}`, { method: req.method, headers: [...headers, ["cf-connecting-ip", "192.0.2.10"]], body: /GET|HEAD/.test(req.method) || !body ? undefined : body });
     const r = await handle(request, this.s.env, {
-      now: this.s.time.now, clock: this.s.time.clock, sleep, fetch: (address, more) => this.s.github.fetch(String(address).replace(this.github, GITHUB), more), wait: (promise) => later.push(promise),
+      now: this.s.time.now, clock: this.s.time.clock, sleep, fetch: (address, more) => (String(address).startsWith("https://appleid.apple.com/") ? this.s.apple.fetch(address, more) : this.s.github.fetch(String(address).replace(this.github, GITHUB), more)), wait: (promise) => later.push(promise),
     });
     await Promise.all(later);
     if (this.lose === name) { this.lose = ""; return req.socket.destroy(); }
@@ -112,4 +112,10 @@ export const comes = (p, address) => p.do("came", { with: address ?? null });
 export async function signsIn(p, a, n, who) {
   const { page } = await next(p, n);
   await comes(p, await a.goes(page, who));
+}
+// With Apple there is no window: the phone's own sheet gives a code.
+export async function signsInWithApple(p, a, n, person = "001234.0123456789abcdef0123456789abcdef.0930") {
+  const { nonce } = await next(p, n);
+  a.s.apple.person = person;
+  await comes(p, a.s.apple.code({ nonce }));
 }
