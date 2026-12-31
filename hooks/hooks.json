@@ -1,5 +1,6 @@
 {
   "description": "slash-rc: mirrors a session to your phone while /slash-rc is on. Every hook exits at once when no session has remote control on.",
+  "modules": ["./mod.mjs"],
   "hooks": {
     "UserPromptExpansion": [
       {

@@ -13,4 +13,8 @@ it, or anything that turns `/slash-rc` into a way onto the computer.
 What is known and written down: the [limits of local mode](README.md#security-model) and the [limits of
 Cloud](docs/cloud/threat-model.md#known-limits). There has been no independent security review.
 
+Another plugin in the same tool is one of those limits. From Claude Code 2.1.287 on, plugins can run commands, and `/slash-rc` refuses
+all that a person didn't type. But a plugin runs with everything that you may do on this computer. One that means harm can start
+programs, write into slash-rc's folder, and change what stands after `/slash-rc` in a line that you typed. Install only plugins you trust.
+
 Only the latest version gets fixes.

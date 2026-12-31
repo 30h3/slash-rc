@@ -311,6 +311,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 |---|---|
 | `skills/`, `hooks/`, `bin/` | `/slash-rc`, the hooks (each does nothing while no session is shared), the command line |
 | `lib/hook.mjs` | What each hook does, the courier included |
+| `hooks/mod.mjs` | What newer versions of Claude Code run inside themselves: it refuses a `/slash-rc` that nobody typed |
 | `lib/daemon.mjs`, `lib/localapi.mjs` | The bridge, and its private socket for hooks and the command line |
 | `lib/core.mjs` | The rules: who sees which session, prompts, messages, stop |
 | `lib/harness/` | What is particular to a tool: Claude Code's driver, and the connection for [other tools' adapters](docs/harness.md) |
