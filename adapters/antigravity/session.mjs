@@ -9,7 +9,8 @@
 //   Stop            the same where a turn ends in another way: after /slash-rc itself, or when the model couldn't be reached
 //
 // Prompts go to the phone while the session is there (`away`). A key at the computer brings one to the terminal. With the bell, a prompt opens
-// where the person last was (`near`). One that is open in the terminal stays there: no hook can take it back. The phone says that it is.
+// where the person last was (`near`). One that is open in the terminal stays there: no hook can take it back. Nor does one hear whether agy asks
+// at all, so the phone says that it runs or is asked there.
 //
 // None of these runs while agy waits at its prompt. For that there is the bell (bell.sh), which agy itself runs in the background once the
 // person has said yes to it: it wakes agy, and PreInvocation brings what the phone has sent. So the terminal and the phone both work, at any time.
@@ -55,7 +56,7 @@ const TIMES = {
   lost: 20e3, // how long the daemon can be gone, as for an update, or hang, until the computer gets the session back
   still: process.platform === "linux" ? 9e3 : 2e3, // how long no key is pressed at the computer until a prompt opens there (see lastKey)
   near: 60e3, // how long after the last key at the computer prompts open there
-  there: 2000, // how long agy hasn't come back with a call that is left to it until the phone says that it asks: it may do it without
+  there: 2000, // how long agy hasn't come back with a call that is left to it until the phone says that it runs, or asks there
   file: 5000, // when a call should have come back, unless agy asks about it: one for a file, or a command that agy doesn't wait for,
   other: 60e3, // and any other
 };
@@ -377,7 +378,7 @@ export class Session {
   // agy asks at the computer instead.
   leave(ask) {
     ask.left = ask.prompt.there = true;
-    if (!ask.hook.over) this.share.settled(ask.id, "expired");
+    if (!ask.hook.over) this.share.settled(ask.id, "there");
     ask.hook.answer(ON);
   }
 

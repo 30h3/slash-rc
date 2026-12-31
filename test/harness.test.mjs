@@ -12,6 +12,7 @@ import { serveLine } from "../lib/harness/line.mjs";
 import { harmless } from "../lib/harness/typed.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { told } from "../lib/pictures.mjs";
+import { stateOf } from "../web/list.js";
 import { outcome, wentOn } from "../web/words.js";
 import { Daemon, sleep, tempDir, until } from "./support/daemon.mjs";
 import { like, pictureId, png } from "./support/pictures.mjs";
@@ -508,15 +509,30 @@ test("a prompt that the tool keeps to itself while a phone has it: it opens ther
 });
 
 test("a prompt that only the computer has: a phone says so, and is asked nothing", async () => {
-  const { t, p } = await shared(), state = () => p.sessions.get(t.sid).state;
+  const { t, p } = await shared(), state = () => stateOf(p.sessions.get(t.sid));
   t.ask({ ...RUN, id: "p1", there: true });
   assert.deepEqual(await t.answer("p1"), { t: "answer", id: "p1", how: "none" });
-  await until(() => state() === "computer", "the phone to say so");
+  await until(() => state() === "mayAsk", "the phone to say so");
+  assert.equal(p.sessions.get(t.sid).state, "working", "what an app says that doesn't know of this");
   const [r] = p.records("ask");
   assert.deepEqual([p.asks().length, r.state, r.how, r.input], [0, "done", "expired", undefined]);
   await assert.rejects(p.answer(r, { decision: "allow" }), (e) => e.code === "resolved");
   t.share.settled("p1", "allowed-computer");
-  await until(() => p.view.recs.get(r.id).how === "allowed-computer" && state() !== "computer", "what came of it");
+  await until(() => p.view.recs.get(r.id).how === "allowed-computer" && state() !== "mayAsk", "what came of it");
+
+  // Nobody but the person can answer a question, so that one is asked.
+  t.ask({ id: "q1", ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: [{ label: "A" }, { label: "B" }] }] }, there: true });
+  await until(() => state() === "computer", "the phone to say that");
+  t.share.settled("q1", "answered-computer");
+  await until(() => state() !== "computer", "the end of it");
+
+  // One that a phone had, and a key at the computer has taken there.
+  t.ask({ ...RUN, id: "p2", alone: true });
+  const two = await prompt(p);
+  t.share.settled("p2", "there");
+  await until(() => state() === "mayAsk" && p.view.recs.get(two.id).how === "expired", "the phone to say so");
+  t.share.settled("p2", "computer");
+  await until(() => state() !== "mayAsk", "the end of that");
 });
 
 test("Stop: open prompts are refused, and the tool says when it stops", async () => {

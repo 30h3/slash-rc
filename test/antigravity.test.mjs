@@ -1,5 +1,6 @@
 // Antigravity CLI's adapter. agy itself is played by support/antigravity/agy.mjs, which writes and asks what the real one did; the daemon,
 // the phone, the hooks' shell and the adapter's own processes are real.
+import { stateOf } from "../web/list.js";
 import { Daemon, NO_CLOUD, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -77,7 +78,7 @@ async function shared(daemon = d, pid, before = () => {}) {
     }
     return out.join(" ");
   };
-  const state = () => p.sessions.get(sid).state, idle = () => until(() => state() === "idle" && !it.s.busy, "the end of the turn");
+  const state = () => stateOf(p.sessions.get(sid)), idle = () => until(() => state() === "idle" && !it.s.busy, "the end of the turn");
   const closed = (a) => until(() => { const r = p.view.recs.get(a.id); return r.state !== "open" && r.sure !== false && !["left", "expired"].includes(r.how) && r.how; }, "it to close");
   const talk = () => p.records().filter((r) => r.kind !== "ask").map(line).slice(1); // without the command that shared it
   return { ...it, get s() { return it.s; }, p, card, told, state, idle, closed, talk, shows: (what) => until(() => talk().at(-1)?.startsWith(what), what) };
@@ -566,7 +567,7 @@ test("a prompt that a phone has opens at the computer once somebody there touche
   theirs.resolve("yes");
   assert.equal(await closed(two), "allowed-computer");
   await idle();
-  assert.match(told(), /waiting computer working \(done\) idle$/);
+  assert.match(told(), /waiting working \(done\) idle$/);
   assert.equal(s.away, true, "the session is still on the phone");
 
   // The phone's Allow is on its way when a key is pressed. The computer was first, and the phone says so.
@@ -582,7 +583,7 @@ test("a prompt that a phone has opens at the computer once somebody there touche
   for (const a of late) answer(...a);
   s.share.handlers.answer = answer;
   await sleep(2 * TIMES.look);
-  assert.deepEqual([...how(), state()], ["expired", undefined, "computer"]);
+  assert.deepEqual([...how(), state()], ["expired", undefined, "mayAsk"]);
   build.resolve("no");
   assert.equal(await closed(three), "denied-computer");
 });
@@ -630,7 +631,7 @@ test("a No at the computer is for one prompt, and the others of that turn fell w
   (await until(() => agy.prompts.find((x) => x.call.args.CommandLine === "npm run lint"), "agy's own prompt")).resolve("no");
   assert.deepEqual([await closed(of("", "npm run lint")), await closed(of("", "npm test")), await closed(of("", "npm run build"))], ["denied-computer", "stopped", "stopped"]);
   await shows("turn: interrupted, its subagents go on");
-  assert.deepEqual([p.view.recs.get(of("Tester", "npm test").id).how, state()], ["left", "computer"], "the subagent goes on, and still asks there");
+  assert.deepEqual([p.view.recs.get(of("Tester", "npm test").id).how, state()], ["left", "mayAsk"], "the subagent goes on, and may still ask there");
   await helper("Stop");
   await idle();
 });
@@ -671,7 +672,7 @@ test("Esc takes the session back: prompts open at the computer again, and the ph
   const helper = subagent(agy, 910), step = { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "h1" } }, asks = helper("PreToolUse", step), its = await card();
   agy.esc();
   await shows(BACK);
-  assert.deepEqual([await asks, p.view.recs.get(its.id).how, state()], [{}, "expired", "computer"], "Esc ends nothing of a subagent's, and agy asks for it there");
+  assert.deepEqual([await asks, p.view.recs.get(its.id).how, state()], [{}, "expired", "mayAsk"], "Esc ends nothing of a subagent's, and it is still there");
   await helper("PostToolUse", { ...step, error: "", result: "fine" });
   assert.equal(await closed(its), "allowed-computer");
   await helper("Stop");
@@ -869,11 +870,11 @@ test("a subagent that ends at the computer, by a No there or in agy's own list: 
     await p.answer(a, { decision: "leave" });
     assert.deepEqual(await asks, {});
     await sleep(3 * TIMES.look);
-    assert.equal(state(), "computer", "it is still open there");
+    assert.equal(state(), "mayAsk", "it is still there");
     write(2, entry);
     assert.equal(await closed(a), how);
     await idle();
-    assert.match(told(), /^working \(permission\) waiting computer .*\(done\) idle$/);
+    assert.match(told(), /^working \(permission\) waiting (computer )?working \(done\) idle$/);
   }
   // One that only waited for something: the main one's next step tells.
   await have(908);
@@ -1405,12 +1406,12 @@ test("with the bell, agy is at its prompt, and both the terminal and the phone s
 test("with the bell, a prompt opens where the person last was", async () => {
   const it = await both(), { agy, p, idle, press, sid } = it, ask = () => until(() => p.asks()[0], "the prompt"), how = (a) => p.view.recs.get(a.id).how;
   const typed = (text, command) => { agy.model.push({ calls: [RUN(command)] }, "Fine."); press(); agy.type(text); }, there = () => until(() => agy.prompts.shift(), "agy's own prompt", 800);
-  const says = (state) => until(() => p.sessions.get(sid).state === state, `the phone to say ${state}`);
+  const says = (state) => until(() => stateOf(p.sessions.get(sid)) === state, `the phone to say ${state}`);
 
   // Whoever has just typed is there. The phone says so, and has nothing to press.
   typed("Test it", "npm test");
   let own = await there();
-  await says("computer");
+  await says("mayAsk");
   assert.deepEqual(p.records("ask").map((r) => [r.state, r.how]), [["done", "expired"]]);
   assert.equal(p.asks().length, 0);
   own.resolve("yes");
@@ -1418,7 +1419,7 @@ test("with the bell, a prompt opens where the person last was", async () => {
   assert.equal(p.records("ask")[0].how, "allowed-computer");
   typed("Once more", "npm run once");
   own = await there();
-  await says("computer");
+  await says("mayAsk");
   await assert.rejects(p.answer(p.records("ask").at(-1), { decision: "allow" }), "nobody can answer that one from here");
   own.resolve("no");
   await idle();

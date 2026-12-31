@@ -5,7 +5,7 @@
 export const canDo = (at) => `see and steer what you share, allow commands, which run as you, and see, open and end everything else that is connected to ${at}`;
 
 // What a session is doing.
-export const STATES = { working: "Working", waiting: "Needs you", computer: "Asking at the computer", idle: "Ready", offline: "Not reachable" };
+export const STATES = { working: "Working", waiting: "Needs you", computer: "Asking at the computer", mayAsk: "Running or asking there", idle: "Ready", offline: "Not reachable" };
 
 // A yes or no and nothing else, written where words go. Words never allow anything. While a request is open they say what to do instead, and
 // nobody means that by "yes, go ahead": so these go nowhere, and whoever wrote them is told about the buttons.
@@ -26,7 +26,7 @@ export function outcome(how, by, app) {
     case "stopped": return `Stopped${on}`;
     case "timeout": return "Nobody answered in time";
     case "left": return "Left for the computer";
-    case "expired": return "Only open at the computer now";
+    case "expired": return "Only at the computer now";
     case "allowed-computer": return "Allowed at the computer";
     case "denied-computer": return "Denied at the computer";
     case "answered-computer": return "Answered at the computer";
