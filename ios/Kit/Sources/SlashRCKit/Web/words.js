@@ -14,9 +14,49 @@ const BESIDE = "sounds|looks|on|ahead|for|to|me|and|it|this|that|now"; // says n
 const any = (words) => `(?:${words})\\p{Emoji_Modifier}?\\ufe0f?(?:[\\s,.!?]+|$|(?=\\p{Extended_Pictographic}))`;
 export const VERDICT = new RegExp(`^(?:${any(BESIDE)})*${any(YES_OR_NO)}(?:${any(`${YES_OR_NO}|${BESIDE}`)})*$`, "iu");
 
+// ---------------------------------------------------------------- names, before they are shown
+
+// Computers, sessions, phones and tools are called what somebody else says. Here that is one line without what can't be seen or turns the letters around, and no longer
+// than a name is: a name isn't a place for sentences.
+const UNSEEN = /[\u2800\p{Cf}\p{Cs}\p{Co}\p{Default_Ignorable_Code_Point}]+/gu;
+export function nameOf(text, most = 120) {
+  const all = typeof text === "string" ? text.slice(0, 4000).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(UNSEEN, "").replace(/\s+/g, " ").trim() : "", letters = [...all];
+  return letters.length > most ? `${letters.slice(0, most - 1).join("").trimEnd()}…` : all;
+}
+
+// A user name as somebody types it, "@Ada" too, or "" if it can't be one: 3 to 20 letters of the alphabet, digits and hyphens, and no hyphen at an
+// end or beside another. Other letters can look the same, and are somebody else.
+export function handleOf(text) {
+  const name = typeof text === "string" ? text.trim().replace(/^@/, "") : "";
+  return /^(?=.{3,20}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(name) ? name.toLowerCase() : "";
+}
+// One that a computer or the account service gives, which have them as they are. none: what stands there for anything else.
+export const userOf = (name, none = "") => (name && handleOf(name) === name ? name : none);
+// Somebody who watches, or suggests. One whose name can't be a user name stays in the list, or nobody could take them out.
+export const person = (x) => ({ ...x, user: userOf(x.user, "somebody") });
+
+// What a computer says of a session, as the app goes by it. owner: who shares it with this phone, by the phone's own word from when it was let in, or "" at a computer of
+// one's own. A computer that shares with a guest has no say in that, or it could put a request here that looks like one of the person's own.
+export function sessionOf(s, owner = "") {
+  const { app, who, command, ...h } = s.harness || {}, tool = s.harness && { ...h, ...Object.fromEntries(Object.entries({ app, who, command }).map(([k, v]) => [k, nameOf(v, 40)]).filter(([, v]) => v)) }; // what is missing is as with Claude Code
+  return {
+    ...s, title: nameOf(s.title) || tool?.app || "A session", name: nameOf(s.name), ...(tool && { harness: tool }), guest: !!owner, owner,
+    ...(owner ? { waits: null, guests: [], cwd: "" } : s.guests && { guests: s.guests.map(person) }),
+  };
+}
+// The same for all that is connected to it.
+export function knownOf(known) {
+  const phone = (p) => ({ ...p, name: nameOf(p.name, 60) || "A phone", ...(p.by && { by: { ...p.by, name: nameOf(p.by.name, 60) } }) });
+  return {
+    ...known, phones: (known.phones || []).map(phone), ...(known.guests && { guests: known.guests.map(person) }), ...(known.sessions && { sessions: known.sessions.map((s) => ({ ...s, title: nameOf(s.title) || "A session" })) }),
+    ...(known.chats && { chats: known.chats.map((a) => ({ ...a, name: nameOf(a.name, 40), ...(a.people && { people: a.people.map(phone) }) })) }),
+  };
+}
+
 // What became of a prompt.
 // by: the phone it was done on or, with `app`, the person who did it in that chat app.
 export function outcome(how, by, app) {
+  by = nameOf(by, 60);
   const on = !by ? "" : app ? ` by ${by} in ${app}` : ` on ${by}`;
   switch (how) {
     case "allowed": return `Allowed${on}`;
@@ -157,4 +197,27 @@ export function atDoor(at, code, { account, from = "the other device", phone = "
     ...both,
   };
   return Object.hasOwn(words, code) ? words[code] : "";
+}
+
+// ---------------------------------------------------------------- models and commands
+
+const MODELS = { default: "Default", best: "Best available", opusplan: "Opus for plans, Sonnet for the rest", opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
+
+// What a model is called, by a name to choose it by ("opus", "sonnet[1m]") or by its full one: "claude-opus-5-6" is "Opus 5.6". One that nobody here knows keeps its own.
+export function modelName(id = "") {
+  const name = id.replace(/\[1m\]$/, ""), [, family, major, minor] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(name) || [], long = name !== id ? ", long memory" : "";
+  if (family && Object.hasOwn(MODELS, family)) return `${MODELS[family]} ${major}${minor ? `.${minor}` : ""}${long}`;
+  return `${Object.hasOwn(MODELS, name) ? MODELS[name] : name}${long}`;
+}
+
+// What became of an order from a phone (docs/sync.md). bad: whether it didn't happen, or nobody can tell. clears: the session has ended, and the new one isn't there yet.
+export function orderSays({ do: what, name, state, became, ran, other, error = "", clears }) {
+  const model = what === "model", cmd = `/${name}`, on = ["waits", "runs"].includes(state);
+  if (on) return { on, words: model ? `Switching to ${modelName(name)}…` : clears ? "Clearing…" : `Running ${cmd}…` };
+  if (state === "done") {
+    if (model) return { words: other ? `Another plugin changed that: ${modelName(became)} is in use now, not ${modelName(name)}.` : `${modelName(became || name)} is in use now.` };
+    return { words: other ? `Another plugin changed that: ${ran || "something else"} ran, not ${cmd}.` : `${cmd} ran.` };
+  }
+  const not = state === "unknown" ? (model ? `It isn't certain that the model is ${modelName(name)} now.` : `It isn't certain that ${cmd} ran.`) : model ? "The model wasn't switched." : `${cmd} didn't run.`;
+  return { bad: true, words: `${not}${error && ` ${error}`}` };
 }

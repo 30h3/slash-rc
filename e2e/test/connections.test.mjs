@@ -206,7 +206,7 @@ test("a number that was typed wrong three times is no good any more, and the pho
   assert.equal((await typed(next)).ok, true);
   await t.p.waitForSelector("#own", { state: "hidden" });
   await shows(/"Slack","A thread for Ada","Disconnect"/, "#place-list");
-  assert.deepEqual([await t.p.locator("#place-own").isVisible(), await t.p.locator("#settings").isVisible(), await focused()], [false, true, "Where this session is open"]);
+  assert.deepEqual([await t.p.locator("#place-own").isVisible(), await t.p.locator("#settings").isVisible(), await focused()], [false, true, "This session"]);
   assert.match(await text("#place-said"), /^This phone manages workbench now /);
 });
 
@@ -264,7 +264,7 @@ test("in a session: where it is open. It leaves a chat app, goes to another one,
   await t.w.session("other", { title: "borealis", cwd: "/work/borealis", lines: HELLO }); // as long as one is on the phones, they reach the computer
   await chat(t.s.sid, "slack");
   await t.p.click("#menu");
-  assert.equal(await text("#settings-h"), "Where this session is open");
+  assert.equal(await text("#settings-h"), "This session");
   const REST = ["Other chat apps", "Not set up yet. Type /slash-rc teams on workbench, or gchat or telegram in its place."];
   await shows([["Your phones", "This phone", "Disconnect"], ["Slack", "A thread for Ada", "Disconnect"], ["Discord", "Set up on workbench", "Connect"], REST], "#place-list");
   await t.p.click('[aria-label="Disconnect Slack"]');

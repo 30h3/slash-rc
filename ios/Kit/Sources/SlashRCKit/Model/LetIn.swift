@@ -93,7 +93,7 @@ public final class LetIn {
     let door = guest.flatMap { DoorGuest(of: account.person?.handle ?? "", as: $0.name ?? "") }
     guard guest == nil || door != nil else { return sorry("Both of you need a user name for that.") }
     // Whoever isn't the person themselves hears no names: not of this phone, and not of a computer that doesn't let them in.
-    let end = DoorDevice(account.outside("tried"), from: door.map { "@\($0.of)" } ?? phone.name, guest: door)
+    let end = DoorDevice(account.outside("tried"), from: phone.name, guest: door)
     (self.end, phone.letsIn) = (end, self)
     end.onTrouble = { [weak self] in self?.trouble = $0?.message }
     defer { (self.end, trouble) = (nil, nil) }

@@ -2,12 +2,7 @@
 // this file. The rest of the sentences are in words.js.
 import { atDoor } from "./words.js";
 
-// The user name in what somebody typed: "ada" for " @Ada ". Nothing if it can't be one: 3 to 20 letters of the alphabet, digits and hyphens, and no hyphen at an
-// end or beside another.
-export function handleOf(text) {
-  const name = typeof text === "string" ? text.trim().replace(/^@/, "") : "";
-  return /^(?=.{3,20}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(name) ? name.toLowerCase() : "";
-}
+export { handleOf } from "./words.js"; // the computer and the account service have it from here
 
 // guest: { of, as }, the user names of whoever lets in and of the guest.
 export function atGuestDoor(at, code, about = {}, { of = "", as = "" } = {}) {

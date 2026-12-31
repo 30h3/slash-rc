@@ -6,7 +6,9 @@
 import { fromB64u, toB64u } from "./encode.js";
 
 // Where the hosted app's policy lets scripts come only from places named in advance (Trusted Types), this is one.
-const WORKER = globalThis.trustedTypes?.createPolicy("slash-rc-worker", { createScriptURL: () => "/sw.js" }).createScriptURL("") || "/sw.js";
+const FILES = { own: "/sw.js", guest: "/sw.js?guest" }; // the same file, which has other words for somebody who watches the sessions of another person
+const policy = globalThis.trustedTypes?.createPolicy("slash-rc-worker", { createScriptURL: (which) => FILES[which] || FILES.own });
+const worker = (guest = false) => { const which = guest ? "guest" : "own"; return policy ? policy.createScriptURL(which) : FILES[which]; };
 
 export const iPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -22,7 +24,7 @@ export async function registerWorker({ onNew = () => {}, onNext = () => {} } = {
   navigator.serviceWorker.addEventListener("message", ({ data }) => { if (/^next(\/|$)/.test(data)) onNext(data.slice(5)); });
   const had = navigator.serviceWorker.controller;
   if (had) navigator.serviceWorker.addEventListener("controllerchange", onNew, { once: true });
-  const reg = await navigator.serviceWorker.register(WORKER).catch(() => null);
+  const reg = await navigator.serviceWorker.register(worker()).catch(() => null);
   let looked = Date.now();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible" || Date.now() - looked < 3600e3) return;
@@ -31,12 +33,16 @@ export async function registerWorker({ onNew = () => {}, onNext = () => {} } = {
   });
 }
 
-// The registrations of further computers: those of `places` get the worker of this release, since nobody ever opens a page there, and the others end.
+// Whether that registration runs the worker with the right words. One that was made when the phone was let in as something else doesn't, and a computer where it is a
+// guest could ring in the words of one's own.
+const fits = (reg, guest) => { const { scriptURL } = reg.installing || reg.waiting || reg.active || {}; return !!scriptURL && new URL(scriptURL).search === (guest ? "?guest" : ""); };
+
+// The registrations of further computers: those of `places`, [{ place, guest }], get the worker of this release, since nobody ever opens a page there, and the others end.
 export async function tidy(places) {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
   for (const reg of await navigator.serviceWorker.getRegistrations().catch(() => [])) {
-    const place = placeOf(reg);
-    if (places.includes(place)) reg.update().catch(() => {});
+    const place = placeOf(reg), one = place && places.find((x) => x.place === place);
+    if (one) (fits(reg, one.guest) ? reg.update() : navigator.serviceWorker.register(worker(one.guest), { scope: scopeOf(place) })).catch(() => {});
     else if (place) dropSubscription(place);
   }
 }
@@ -48,13 +54,13 @@ async function registration(place) {
 }
 
 // The same, made if need be. It takes a subscription only once its worker is there.
-async function registered(place) {
+async function registered(place, guest) {
   if (!place) return navigator.serviceWorker.ready;
-  const reg = (await registration(place)) || (await navigator.serviceWorker.register(WORKER, { scope: scopeOf(place) })), worker = reg.installing || reg.waiting;
-  if (!reg.active) {
+  const had = await registration(place), reg = had && fits(had, guest) ? had : await navigator.serviceWorker.register(worker(guest), { scope: scopeOf(place) }), coming = reg.installing || reg.waiting;
+  if (coming) {
     await new Promise((yes, no) => {
-      const look = () => { if (/^activat/.test(worker.state)) yes(); else if (worker.state === "redundant") no(new Error("the browser didn't keep the worker")); };
-      worker.addEventListener("statechange", look);
+      const look = () => { if (/^activat/.test(coming.state)) yes(); else if (coming.state === "redundant") no(new Error("the browser didn't keep the worker")); };
+      coming.addEventListener("statechange", look);
       look();
     });
   }
@@ -77,8 +83,8 @@ export async function state({ link, place }) {
 }
 
 // The subscription for a computer's key.
-async function subscribed(place, key) {
-  const { pushManager } = await registered(place), had = await pushManager.getSubscription();
+async function subscribed(place, key, guest) {
+  const { pushManager } = await registered(place, guest), had = await pushManager.getSubscription();
   if (had && toB64u(new Uint8Array(had.options.applicationServerKey || [])) === key) return had;
   await had?.unsubscribe(); // one made for another computer's key can't be used by this one
   return pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(key) });
@@ -86,11 +92,11 @@ async function subscribed(place, key) {
 
 // Has to run straight from the tap: browsers refuse to ask otherwise. A browser that doesn't do it for one more computer says so with "refused", and those that
 // it does it for go on.
-export async function turnOn({ link, place }) {
+export async function turnOn({ link, place, guest }) {
   const answer = await Notification.requestPermission();
   if (answer !== "granted") return answer === "denied" ? "denied" : "off";
   const { key } = await link.request("GET", "/api/push");
-  const sub = await subscribed(place, key).catch(async (e) => {
+  const sub = await subscribed(place, key, guest).catch(async (e) => {
     if (!place) throw e;
     await dropSubscription(place);
   });

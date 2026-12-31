@@ -6,6 +6,7 @@
 // place: where this browser keeps all of it. The first computer has "", as when there was no other, and each further one is named after its room (link-cloud.js).
 import { createLink, kind } from "./link.js";
 import { Album } from "./pictures.js";
+import { nameOf } from "./words.js";
 
 // What this browser keeps: for good, and for as long as this tab is there. Null if it doesn't.
 const kept = (which) => { try { globalThis[which].getItem("x"); return globalThis[which]; } catch { return null; } };
@@ -36,6 +37,9 @@ export class Computer {
       // What it has said of all that is connected to it, and when. failed: why it couldn't be asked. asking: it is being asked. busy: what is being ended or
       // opened there right now (connections.js).
       known: null, told: 0, failed: "", asking: null, busy: new Set(),
+      // steers: this phone may switch models, run commands and give names there. shares: that computer can have guests, and this phone lets them watch. orders: id -> what it was told to do in a session (steer.js). menus: sid -> what it can be told
+      // there. suggestions: sid -> what guests suggest or, for a guest, what this phone has suggested (share.js). letIns: who was let in there (signin.js).
+      steers: false, shares: false, orders: new Map(), menus: new Map(), suggestions: new Map(), ideas: new Map(), letIns: [],
       notifies: "", // whether this browser gets its notifications, once somebody has looked: see notify.js
       views: new Map(), // sid -> this phone's copy, of the sessions looked at lately. In memory only
       // id -> a message of this phone the computer hasn't confirmed, or may have let go of so that it can be sent again: { id, sid, epoch, text,
@@ -74,7 +78,17 @@ export class Computer {
   }
 
   get name() {
-    return this.called || this.link.computer || "";
+    return this.guest ? `@${this.owner}` : nameOf(this.called, 60) || nameOf(this.link.computer, 60);
+  }
+
+  // Whether it is somebody else's, who shares sessions with this phone. That is known before it has said anything: the pairing has it.
+  get guest() {
+    return !!this.owner;
+  }
+
+  // Who shares them: the user name for which this phone waited at the door when it was let in, and never what that computer says now.
+  get owner() {
+    return (this.link.saved || this.link.ended)?.guest || "";
   }
 
   // Since when they are paired.
@@ -156,8 +170,8 @@ export class Computer {
 
   // This phone isn't paired with it any more, so nothing of it stays here.
   clear() {
-    for (const all of [this.sessions, this.views, this.outbox, this.chosen]) all.clear();
-    Object.assign(this, { device: null, loaded: false, known: null, failed: "" });
+    for (const all of [this.sessions, this.views, this.outbox, this.chosen, this.orders, this.menus, this.suggestions, this.ideas]) all.clear();
+    Object.assign(this, { device: null, loaded: false, known: null, failed: "", steers: false, shares: false, letIns: [] });
     this.album.clear();
     this.wipe();
   }

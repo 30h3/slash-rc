@@ -2,7 +2,8 @@
 // neither rebuilds the page nor moves what you were reading.
 import { beginning, layOut } from "./markdown.js";
 import { announce, el, icon, order, time } from "./ui.js";
-import { atWork, decided, lasted, onTheWay, steps, thought, went } from "./words.js";
+import { ideaSays } from "./share.js";
+import { atWork, decided, lasted, nameOf, onTheWay, orderSays, outcome, steps, thought, went } from "./words.js";
 
 const WAITING = {
   sending: "Sending…",
@@ -79,9 +80,10 @@ export class Thread {
     this.place();
   }
 
-  // The tool the session runs in, for what is said about it here.
-  names(tool) {
+  // The tool the session runs in, for what is said about it here. guest: on the phone of somebody who watches, whose session it is and who that is: { owner, me }.
+  names(tool, guest = null) {
     this.tool = tool;
+    this.guest = guest;
     this.empty.textContent = `Nothing here yet. Messages appear as ${tool.who} works.`;
   }
 
@@ -95,7 +97,8 @@ export class Thread {
   }
 
   // records: the whole conversation in order; `put`: those that changed (null: all). `quiet`: say nothing to screen readers.
-  show(records, { put = null, older = false, quiet = false } = {}) {
+  // begins: what stands at the very beginning, if there is something to say.
+  show(records, { put = null, older = false, quiet = false, begins = "" } = {}) {
     const keep = this.anchor();
     const ids = new Set(records.map((r) => r.id));
     for (const [id, { el: n }] of this.nodes) if (!ids.has(id)) { n.remove(); this.nodes.delete(id); }
@@ -117,8 +120,8 @@ export class Thread {
     }
     this.layout(records);
     this.running = records.some((r) => r.kind === "tool" && r.state === "running");
-    this.top.hidden = !older;
-    this.top.replaceChildren(older === "more" ? this.more : "Earlier messages are on your computer.");
+    this.top.hidden = !older && !begins;
+    this.top.replaceChildren(older === "more" ? this.more : begins || "Earlier messages are on your computer.");
     this.more.disabled = false;
     this.empty.hidden = records.length > 0;
     this.restore(keep);
@@ -200,7 +203,9 @@ export class Thread {
       if (rec.text !== was?.text) layOut(n, rec.text);
     } else if (rec.kind === "user") {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
-      const from = FROM[rec.via] || "typed at the computer";
+      const { guest } = this, me = guest && rec.author === guest.me;
+      n.classList.toggle("passed", !!rec.author);
+      const from = rec.author ? `${me ? "you" : nameOf(rec.author, 60)}, sent on by ${guest?.owner || "you"}` : guest ? guest.owner : FROM[rec.via] || "typed at the computer";
       n.replaceChildren(this.pics(n, rec), rec.text, el("span", { class: "meta" }, `${from}${rec.ts ? ` · ${time(rec.ts)}` : ""}`));
     } else if (rec.kind === "tool") this.call(n, rec);
     else if (rec.kind === "shown") {
@@ -214,6 +219,22 @@ export class Thread {
       n.className = "turn";
       n.textContent = rec.text;
     } else if (rec.kind === "msg") this.waiting(n, rec);
+    else if (rec.kind === "order") this.ordered(n, rec);
+    else if (rec.kind === "idea") {
+      n.className = `msg user ${["sending", "open"].includes(rec.state) ? "queued" : "passed"}`;
+      n.replaceChildren(rec.text, el("span", { class: "meta" }, ideaSays(rec, this.guest?.owner)), rec.state === "open" ? el("span", { class: "acts" }, el("button", { class: "btn", type: "button", disabled: this.busy.has(rec.id), onclick: () => this.tapped("unsuggest", rec.id, rec.id.slice(5)) }, "Take back")) : "");
+    } else if (rec.kind === "ask") {
+      const owner = this.guest?.owner || "Somebody", what = { question: "asks a question", plan: "has a plan ready" }[rec.ask] || "asks for permission";
+      n.className = "turn";
+      n.textContent = rec.state === "open" ? `${this.tool.who} ${what}. ${owner} ${rec.ask === "question" ? "answers it" : "decides"}.` : `${this.tool.who} ${what.replace("asks", "asked").replace("has", "had")} · ${outcome(rec.how)}`;
+    }
+  }
+
+  // An order from a phone, and what a command wrote.
+  ordered(n, rec) {
+    const { on, bad, words } = orderSays(rec);
+    n.className = "ordered";
+    n.replaceChildren(el("p", { class: `turn${bad ? " bad" : ""}` }, on && el("span", { class: "dot busy", "aria-hidden": "true" }), words), rec.text ? layOut(el("div", { class: "wrote md", tabindex: "0", role: "group", "aria-label": `What /${rec.name} wrote` }), rec.text) : "");
   }
 
   // A step. Opened, it shows what it looked at, the call itself, whatever its words said, and what came out.
@@ -241,17 +262,17 @@ export class Thread {
     const bad = AGAIN.has(rec.state), early = rec.carried !== undefined;
     n.className = `msg user ${bad ? "failed" : "queued"}`;
     const button = (what, words) => el("button", { class: "btn", type: "button", disabled: this.busy.has(rec.id), onclick: () => this.tapped(what, rec.id) }, words);
-    n.replaceChildren(this.pics(n, rec), rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, early ? onTheWay(rec.carried, rec.pictures.length) : (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who))),
+    n.replaceChildren(this.pics(n, rec), rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, early ? onTheWay(rec.carried, rec.pictures.length) : `${rec.author ? `From ${rec.author} · ` : ""}${WAITING[rec.state] || rec.state}`.replace("%app", this.tool.app).replace("%who", this.tool.who))),
       bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" || early ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
   }
 
   // A button of a message. All of them are off until that is done, also when they are drawn anew meanwhile: "Remove" can't call back a "Send again"
   // that is on its way. Once it is done the message goes.
-  async tapped(what, id) {
+  async tapped(what, id, about = id) {
     const off = (is) => { for (const b of this.nodes.get(id)?.el.querySelectorAll(".acts .btn") || []) b.disabled = is; };
     this.busy.add(id);
     off(true);
-    if (await this.act(what, id)) return;
+    if (await this.act(what, about)) return;
     this.busy.delete(id);
     off(false);
   }

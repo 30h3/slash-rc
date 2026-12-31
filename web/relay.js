@@ -30,11 +30,12 @@ export function relayUrl(text) {
   return { href: url.href, host: url.host };
 }
 
+// why: which limit it was, "day" or "calls", if a phone was turned away for one and the relay says so.
 // `code` is the WebSocket close code: see the table in the protocol. 1006 is a connection that couldn't be made or was lost.
 export class RelayError extends Error {
-  constructor(code) {
+  constructor(code, why = "") {
     super(`the relay connection ended (${code})`);
-    this.code = code;
+    Object.assign(this, { code, why });
   }
 }
 
@@ -46,7 +47,7 @@ export class RelayError extends Error {
 export class Line {
   constructor(WebSocket, url, { as, room, key, c, invite }, options) {
     const at = relayUrl(url);
-    Object.assign(this, { as, at, over: false, joined: false, early: [], onText: null, onFrame: null, onFault: (e) => console.error(e) });
+    Object.assign(this, { as, at, over: false, why: "", joined: false, early: [], onText: null, onFrame: null, onFault: (e) => console.error(e) });
     this.ready = new Promise((resolve, reject) => Object.assign(this, { resolve, reject }));
     this.ready.catch(() => {}); // whoever waits for it hears; nobody has to
     this.closed = new Promise((resolve) => { this.gone = resolve; }); // with the close code
@@ -80,7 +81,7 @@ export class Line {
       }
     };
     ws.onerror = () => {}; // a close follows
-    ws.onclose = (e) => this.end(e.code || 1006, true);
+    ws.onclose = (e) => { if (e.code === 4429 && (e.reason === "day" || e.reason === "calls")) this.why = e.reason; this.end(e.code || 1006, true); };
   }
 
   up(m) {
@@ -98,7 +99,7 @@ export class Line {
   // The next frame, for the handshake, which goes one message at a time.
   async next() {
     while (!this.early.length) {
-      if (this.over) throw new RelayError(this.code);
+      if (this.over) throw new RelayError(this.code, this.why);
       await new Promise((resolve) => { this.waiting = resolve; });
     }
     return this.early.shift();
@@ -129,7 +130,7 @@ export class Line {
     this.code = code;
     clearTimeout(this.timer);
     if (!closed) try { this.ws.close(1000); } catch { /* not open yet: it won't be */ }
-    this.reject(new RelayError(code));
+    this.reject(new RelayError(code, this.why));
     this.waiting?.();
     this.gone(code);
   }

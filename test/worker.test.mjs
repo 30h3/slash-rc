@@ -8,7 +8,7 @@ import vm from "node:vm";
 const SOURCE = fs.readFileSync(new URL("../web/sw.js", import.meta.url), "utf8"), ROOM = "Ab3_dE-gH1jKlMnOpQrStU", APP = "https://app.example.org";
 
 // scope: what it is registered for. open: the app's windows. network: whether a request gets through.
-function worker(scope, { open = [], network = true, had = [] } = {}) {
+function worker(scope, { open = [], network = true, had = [], search = "" } = {}) {
   const on = {}, did = { shown: [], opened: [], said: [], fetched: [], skipped: 0, claimed: 0 }, stores = new Map(had.map((name) => [name, new Map()]));
   const store = (name) => stores.get(name) || stores.set(name, new Map()).get(name);
   const windows = open.map((url) => ({ url, postMessage: (m) => did.said.push(m), focus: async () => did.said.push("focus") }));
@@ -22,7 +22,7 @@ function worker(scope, { open = [], network = true, had = [] } = {}) {
     keys: async () => [...stores.keys()], delete: async (name) => stores.delete(name), match: async (path, { cacheName }) => store(cacheName).get(path),
   };
   const fetch = async (r) => { did.fetched.push(r.url); if (!network) throw new Error("offline"); return { ok: true, redirected: false, clone: () => "copy" }; };
-  vm.runInNewContext(SOURCE, { self, caches, fetch, URL, location: { origin: APP }, Request: class { constructor(url) { this.url = url; } }, Response: { error: () => "error" } });
+  vm.runInNewContext(SOURCE, { self, caches, fetch, URL, location: { origin: APP, search }, Request: class { constructor(url) { this.url = url; } }, Response: { error: () => "error" } });
   // Resolves with what the event is answered with, once all it waits for is done.
   const send = async (name, more = {}) => {
     const waits = [];
@@ -66,6 +66,9 @@ test("a push shows the same words whatever it carries, and one for each computer
     shown.push(...w.did.shown);
   }
   assert.deepEqual(shown.map((n) => [n.title, n.body]), [["slash-rc", "A session needs your attention."], ["slash-rc", "A session needs your attention."]]);
+  const guest = worker(`/c/${ROOM}/`, { search: "?guest" });
+  await guest.send("push", { data: { text: () => "Release plan" } });
+  assert.deepEqual(guest.did.shown.map((n) => n.body), ["Someone shared a session with you."], "at somebody else's computer this phone only watches");
   assert.deepEqual(shown.map((n) => n.tag), ["slash-rc", `slash-rc-${ROOM}`], "one from another computer doesn't take the place of this one");
 });
 
@@ -85,5 +88,21 @@ test("an address that only looks like a further computer's is the app's", async 
     const w = worker(scope);
     await w.send("push");
     assert.equal(w.did.shown[0].tag, "slash-rc", scope);
+  }
+});
+
+test("a further computer's worker has the words for what this phone is there, also where it was let in as something else before", async () => {
+  const A = "Ab3_dE-gH1jKlMnOpQrStU", B = "Bb3_dE-gH1jKlMnOpQrStU", C = "Cb3_dE-gH1jKlMnOpQrStU", did = [];
+  const reg = (place, search) => ({ scope: `${APP}/c/${place}/`, active: { scriptURL: `${APP}/sw.js${search}` }, update: async () => did.push(["update", place]) });
+  const was = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serviceWorker: { getRegistrations: async () => [reg(A, ""), reg(B, "?guest"), reg(C, "")], register: async (file, { scope }) => did.push([String(file), scope]) } } });
+  globalThis.window = { isSecureContext: true };
+  try {
+    const { tidy } = await import("../web/notify.js");
+    await tidy([{ place: "", guest: false }, { place: A, guest: true }, { place: B, guest: true }, { place: C, guest: false }]);
+    assert.deepEqual(did, [["/sw.js?guest", `/c/${A}/`], ["update", B], ["update", C]]);
+  } finally {
+    delete globalThis.window;
+    Object.defineProperty(globalThis, "navigator", was);
   }
 });

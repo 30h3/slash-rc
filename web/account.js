@@ -9,6 +9,7 @@ import { LinkError } from "./link-base.js";
 import { bytes } from "./noise.js";
 import { claimOf } from "./pair-code.js";
 import { sha256 } from "./vendor/noble-cloud.js";
+import { nameOf, userOf } from "./words.js";
 
 const KEY = "slash-rc.account"; // this browser's sign-in, and whose account it is
 const HALF = "slash-rc.signin"; // the secret of a sign-in that has begun, until it is done
@@ -54,7 +55,12 @@ export class Account {
 
   // Whose account this browser is signed in to: { name, by }, or null. That was so when the service last said something.
   get who() {
-    return this.saved && { name: this.saved.name, by: this.saved.by };
+    return this.saved && { name: nameOf(this.saved.name, 100), by: this.saved.by };
+  }
+
+  // The user name, or "" if they have none, or this browser hasn't heard of one.
+  get handle() {
+    return userOf(this.saved?.handle);
   }
 
   read(key) {
@@ -95,18 +101,24 @@ export class Account {
     const why = half?.why || "", no = (as, words) => new LinkError(words, { code: as, data: { why } });
     if (word) throw no(word, (Object.hasOwn(BACK, word) ? BACK[word] : BACK.ours)(NAMES[half?.by] || "the sign-in page"));
     if (!half || half.at + HALF_MS < this.clock()) throw no("late", BACK.late());
-    const { token, name, by, computers } = await this.send("signin", { code, verifier: half.verifier, ...(this.saved && { signin: this.saved.token }) }).catch((e) => { throw Object.assign(e, { data: { ...e.data, why } }); });
-    this.saved = { token, name, by };
+    const { token, name, by, computers, handle } = await this.send("signin", { code, verifier: half.verifier, ...(this.saved && { signin: this.saved.token }) }).catch((e) => { throw Object.assign(e, { data: { ...e.data, why } }); });
+    this.saved = { token, name, by, ...(handle && { handle }) };
     if (!this.keep(KEY, this.saved)) throw no("storage", WHY.storage);
     this.keep(HALF, null);
-    return { name, by, computers, why };
+    return { ...this.who, computers, why };
   }
 
   // { name, by, until, computers }. until: the last day that the account may use Cloud, or null.
   async me() {
     const token = this.saved?.token, me = await this.ask("me");
-    if (token === this.saved?.token && token === this.read(KEY)?.token) this.keep(KEY, this.saved = { ...this.saved, name: me.name, by: me.by }); // it may have come after signing out, or for an earlier sign-in
+    this.renamed(token, me);
     return me;
+  }
+
+  // What the account is called now. token: the sign-in with which that was asked. It may have come after signing out, or for an earlier one.
+  renamed(token, { name, by, handle }) {
+    if (token !== this.saved?.token || token !== this.read(KEY)?.token) return;
+    this.keep(KEY, this.saved = { ...this.saved, ...(name && { name }), ...(by && { by }), handle: handle || undefined });
   }
 
   // Here it is signed out in any case. If the service couldn't be told, that is an error: its list still has this sign-in, and somebody can end it there.
@@ -130,12 +142,35 @@ export class Account {
     await this.ask("claims", { hash: print(claimOf(secret)), key: computer });
   }
 
+  // ---------- people ----------
+
+  // { handle, next, people, asks, more, asked, blocked }, as docs/accounts.md has it. next: the day from which the user name can be changed, or null if it can be now.
+  async people() {
+    const token = this.saved?.token, [all, { next }] = await Promise.all([this.ask("people"), this.me()]);
+    this.renamed(token, { handle: all.handle });
+    // Whoever has a name that can't be one isn't shown: it would look like somebody else's, or say something in the app's place. An account that is gone has none.
+    const some = (list, none = false) => (list || []).filter((x) => userOf(x.name) || (none && !x.name));
+    return { more: 0, ...all, handle: userOf(all.handle), people: some(all.people), asks: some(all.asks), asked: some(all.asked), blocked: some(all.blocked, true), next };
+  }
+
+  // Throws "bad", "taken" or, with `next` in its data, "soon". From then on it is the account's name, too.
+  async setHandle(handle) {
+    const token = this.saved?.token, now = await this.ask("handle", { handle });
+    this.renamed(token, { handle: now.handle, name: now.handle });
+    return now;
+  }
+
+  // what: "ask", "cancel", "accept", "decline", "end", "block" or "unblock". about: { name }, and { id } to unblock somebody.
+  person(what, about) {
+    return this.ask(`people/${what}`, about);
+  }
+
   // ---------- at the door ----------
 
   // What door.js needs, whichever end this is. key: where it keeps what has to outlast this page.
   end(key) {
     const store = { load: () => this.read(key), save: (what) => { if (!this.keep(key, what)) throw new Error("this browser keeps nothing"); } };
-    return { ask: (...a) => this.ask(...a), host: this.host, account: this.who?.name, store, clock: this.clock, ...this.given };
+    return { ask: (...a) => this.ask(...a), host: this.host, account: this.saved?.name, store, clock: this.clock, ...this.given };
   }
 
   // This phone wants in: door({ name, onNumber, onTried, onIn }).stand(). See door.js. Beside the number the screen says whose account it waits in: who.name.

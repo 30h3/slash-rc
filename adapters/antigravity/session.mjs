@@ -27,7 +27,7 @@ import { lastKey, terminalOf } from "../../lib/process.mjs";
 import { onBlack } from "../../lib/qr.mjs";
 import { Tail } from "../../lib/tail.mjs";
 import { Bell, COMMAND } from "./bell.mjs";
-import { Front, NOBODY, STILL, restOf, unasked } from "./unasked.mjs";
+import { NOBODY, STILL, inFront, restOf, unasked } from "./unasked.mjs";
 import { Log, PLAIN, answered, notes, pathOf, prompt, refused } from "./records.mjs";
 
 const HARNESS = { id: "antigravity", app: "Antigravity", who: "Antigravity", command: "/slash-rc" };
@@ -57,7 +57,6 @@ const TIMES = {
   arm: 5000, // how long the bell can take to be there once agy has run it
   lost: 20e3, // how long the daemon can be gone, as for an update, or hang, until the computer gets the session back
   still: STILL,
-  linger: 60e3, // how long this stays after its end to see to it that a turn ends, too
   near: 60e3, // how long after the last key at the computer prompts open there
   there: 2000, // how long agy hasn't come back with a call that is left to it until the phone says that it runs, or asks there
   file: 5000, // when a call should have come back, unless agy asks about it: one for a file, or a command that agy doesn't wait for,
@@ -76,7 +75,7 @@ export class Session {
   // over(): there is nothing left to follow. For tests: `line`, another socket for Share, `times`, and what says which terminal agy is in.
   constructor(sid, { over = () => {}, line, times, terminal = terminalOf, bell = new Bell(sid), instead = unasked } = {}) {
     Object.assign(this, {
-      sid, over, line, times: { ...TIMES, ...times }, terminal, instead, front: null, ends: "", lingers: null, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
+      sid, over, line, times: { ...TIMES, ...times }, terminal, instead, transcript: "", agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
       bell, both: false, deaf: false, rung: null, setup: false, arming: false, // whether both work, and whether the bell has ended since; see `ring`; whether this is still the turn of /slash-rc itself, and the bell is yet to come
       phoned: 0, // when the phone was last used, as far as that gets here: a message, an answer or a Stop
       away: false, held: null, looks: {}, // whether the phone has the session, the hook that waits at the end of a turn, and see `lasts`
@@ -113,14 +112,13 @@ export class Session {
       onRecord: (rec) => this.share.put(rec), onRewrite: () => this.tell(), onSignal: (what) => this.heard(what),
     }).start({ pollMs: this.times.look });
     this.timer = setInterval(() => this.look(), this.times.look);
-    this.front = new Front(transcriptPath, this.sid);
+    this.transcript = transcriptPath;
     this.terminal(agy).then((tty) => { this.tty = tty; });
   }
 
   // One step of agy's, which waits until `hook.answer()`.
   take(hook) {
     const e = hook.event;
-    if (this.done) return this.last(hook);
     if (!this.share) this.begin(e);
     this.tail.read(); // what led to this step has been written down by now
     if (e.conversationId !== this.sid) return this.helper(hook);
@@ -414,7 +412,6 @@ export class Session {
     this.log.note(`${NOBODY.replace("The user's phone", "Your phone")} Antigravity can't ask at the computer: its tool permission is always-proceed there, or it can't be told. So it wasn't done.`);
     ask.hook.answer(answer);
     this.share.settled(ask.id, "computer", ask.call);
-    this.ends = ask.hook.event.conversationId;
     this.no(ask);
   }
 
@@ -422,14 +419,19 @@ export class Session {
   // before their fingers rest, though, or it would take what they type for an answer.
   keys() {
     const key = lastKey(this.tty);
-    if (this.asks.size && Date.now() - key > this.times.still && this.front.is) for (const a of this.asks.values()) if (a.phoned && !a.left && a.since && a.since !== key) this.leave(a);
+    const open = Date.now() - key > this.times.still ? [...this.asks.values()].filter((a) => a.phoned && !a.left && a.since && a.since !== key) : [];
+    if (open.length && this.front) for (const a of open) if (!a.left) this.leave(a);
   }
 
   // Whether the person was last at the computer: a key was pressed there a moment ago, and the phone wasn't used after it. If that isn't
   // known, they weren't, because a prompt that is open there is one that the phone can't answer. What agy writes, and the bell, are no keys.
   get near() {
     const key = lastKey(this.tty), ago = Date.now() - key;
-    return this.both && key > this.phoned && ago > -1000 && ago < this.times.near && this.front.is;
+    return this.both && key > this.phoned && ago > -1000 && ago < this.times.near && this.front;
+  }
+
+  get front() {
+    return inFront(this.agy, this.transcript, this.sid);
   }
 
   // Even what the phone has allowed can make agy ask at the computer: a rule of the person's own says so, or it is a file that agy
@@ -642,21 +644,6 @@ export class Session {
     clearTimeout(this.rung);
     // The bell stays until the person's next prompt (main.mjs): agy tells its model when it ends, and by itself that would start a turn.
     if (!alive(this.agy)) this.bell.end();
-    if (!this.ends || !alive(this.agy)) return this.over();
-    this.lingers = setTimeout(() => this.over(), this.times.linger);
-  }
-
-  // The turn in which the last prompt was refused, because agy can't ask, ends with this.
-  last(hook) {
-    const { hookEventName: name, conversationId, command } = hook.event, again = typeof command === "string"; // /slash-rc, which takes a new process
-    if (!this.lingers || (!again && conversationId !== this.ends)) return hook.answer(ON);
-    if (name === "PreToolUse") return hook.answer(STOPPED);
-    if (!again && name !== "PostInvocation") return hook.answer(ON);
-    if (again) this.over();
-    if (again) return hook.answer(null);
-    hook.answer({ ...ENOUGH, injectSteps: [{ errorMessage: { userMessage: `${PLAIN}Your phone was asked, and nobody allowed it. So this turn ends here.` } }] });
-    clearTimeout(this.lingers);
-    this.lingers = null;
     this.over();
   }
 }

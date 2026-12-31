@@ -1,49 +1,27 @@
 // Signing in on a phone, and what that is good for. A phone that is signed in shows a number, and whoever types it on a device that is in already lets the phone in
 // (door.js). A phone that is in lets in another one the same way. And a computer that is in no account comes into one with a tap here (pair-code.js).
 //
-// All of its screens are in this file, so an app without an account service has nothing of them: link.js gives null in its place, at home and in a hosted app that was
+// All of its screens are in this file and in people.js, which only this one knows, so an app without an account service has nothing of them: link.js gives null in its place, at home and in a hosted app that was
 // built without one. Being signed in opens nothing by itself, and nothing goes to the account service before somebody has tapped something that needs it.
 import { Account } from "./account.js";
 import { ACCOUNT, BY } from "./config.js";
 import { LinkError } from "./link-base.js";
+import { NAME, b, button, inCodex, names, p, part, pause, plain, put, quiet, renew, status, typed } from "./leaf.js";
 import { wordsOf } from "./names.js";
 import { readCode, writeCode } from "./pair-code.js";
-import { $, announce, brief, dayAndTime, el, icon, listed, set, toast } from "./ui.js";
-import { atDoor, canDo } from "./words.js";
+import { People } from "./people.js";
+import { $, announce, brief, dayAndTime, el, icon, listed, reason, set, toast } from "./ui.js";
+import { atDoor, canDo, nameOf, userOf } from "./words.js";
 
 const WAYS = { github: "GitHub", apple: "Apple" };
 const SCANNED = "slash-rc.scanned"; // the code of a computer that is in no account, while somebody signs in to add it
 const CODE_MS = 10 * 60e3; // how long such a code lives
 const COMES_MS = 15e3; // how long a computer may take from its account to the relay
 const THERE_MS = 20e3, ALMOST_MS = 5e3, LOOK_MS = 300; // how long a phone that has a code may take to a computer, and once it has come to one of them, to the rest
-const NAME = 40; // letters of a name that stands between other words
 const COMMAND = "~/.slash-rc/slash-rc";
 
-const p = (...what) => el("p", {}, ...what), quiet = (...what) => el("p", { class: "muted" }, ...what), b = (text) => el("b", {}, text), typed = (text) => el("b", { class: "nowrap" }, text);
-const status = (text) => el("p", { class: "muted", role: "status" }, text);
-const button = (text, go, kind = "") => el("button", { class: `btn lg ${kind}`.trim(), type: "button", onclick: go }, text);
-const part = (id, title, ...what) => el("section", { class: "part", "aria-labelledby": id }, el("h3", { id }, title), ...what);
-const words = (e) => (e instanceof LinkError ? e.message : "Something went wrong. Try again.");
-const names = (all) => listed(all.map((name) => brief(name, NAME)));
-const inCodex = () => ["In Codex, type a ", b("$"), " in place of the slash."];
+const KEPT_MS = 3 * 864e5, came = (x) => `${x.at} ${x.kind} ${x.name}`; // what tells one of those who were let in from another
 const addButton = () => [b("Connections"), " and the button at the end of the page"];
-const pause = (ms) => new Promise((done) => { setTimeout(done, ms); });
-
-const plain = (what) => what.map((x) => x.textContent ?? x).join("");
-
-// Puts something else there. Whoever goes by the keyboard and was in it begins at its title.
-function fill(n, ...what) {
-  const inside = n.contains(document.activeElement);
-  n.replaceChildren(...what.flat(Infinity).filter(Boolean));
-  if (inside) n.querySelector("[tabindex]")?.focus();
-}
-// The same, unless that is there already. as: what tells it apart. what(): it.
-const filled = new WeakMap();
-function renew(n, as, what) {
-  if (filled.get(n) === as) return;
-  filled.set(n, as);
-  fill(n, what());
-}
 
 // A phone that sleeps doesn't answer, and whoever has typed its number hears that only after 25 seconds. So it stays awake while it shows one, where the browser can
 // do that. When the app goes off the screen the browser ends it, so it is asked for again when that comes back.
@@ -80,6 +58,10 @@ export class SignIn {
     Object.assign(this, { app, account: new Account({ url: ACCOUNT, storage: app.storage }), run: null, why: "", door: null, draws: null, stays: false, came: null, met: [], form: null, added: "" });
     this.page = this.leaf("v-signin", "signin-h");
     this.add = this.leaf("v-add", "add-h");
+    this.people = new People({
+      account: this.account, page: this.leaf("v-people", "people-h"), ways: (why) => [this.ways(why), this.promise()], waits: (of, as) => this.number(true, { of, as }),
+      app: { ...app, calls: (all) => this.called(all), met: (all, name) => this.saw(all, name) },
+    });
     this.kept(); // a code that is too old goes
     this.start = el("div", { class: "start" });
     $("unpaired-why").after(this.start);
@@ -151,7 +133,7 @@ export class SignIn {
   // Puts this on the screen. What the person tapped is gone with that, so whoever goes by the keyboard or hears the page begins at its title.
   put(title, ...what) {
     const head = el("h2", { id: "signin-h", tabindex: "-1" }, title);
-    fill(this.page, head, what);
+    put(this.page, head, what);
     this.app.show("v-signin");
     head.focus();
   }
@@ -163,6 +145,7 @@ export class SignIn {
       this.form = null;
       if (this.added === "done") this.added = "";
     }
+    this.people.shows(id === "v-people");
     this.draw();
   }
 
@@ -170,6 +153,7 @@ export class SignIn {
   draw() {
     if (!$("v-unpaired").hidden) this.offers();
     if (!$("v-add").hidden) this.addPhone();
+    if (!$("v-people").hidden) this.people.draw();
     if (!$("v-connections").hidden) this.mine();
     this.tell();
   }
@@ -181,7 +165,7 @@ export class SignIn {
 
   // Something didn't work: why, and one thing to do about it. Whoever is signed out can sign in again right there.
   sorry(title, e, next) {
-    this.put(title, el("p", { class: "error", role: "alert" }, words(e)), e.code === "signin" ? this.ways(this.why) : next, this.back());
+    this.put(title, el("p", { class: "error", role: "alert" }, reason(e)), e.code === "signin" ? this.ways(this.why) : next, this.back());
   }
 
   // ---------- signing in, and out
@@ -192,7 +176,7 @@ export class SignIn {
       try {
         first();
         location.assign(this.account.begin(way, why));
-      } catch (e) { toast("Couldn't sign in", words(e), { error: true }); }
+      } catch (e) { toast("Couldn't sign in", reason(e), { error: true }); }
     };
     const logo = (colour) => new URL(`./apple-${colour}.svg`, import.meta.url).pathname;
     const apple = () => el("picture", {}, el("source", { srcset: logo("black"), media: "(prefers-color-scheme: dark)" }), el("img", { src: logo("white"), alt: "" }));
@@ -210,7 +194,8 @@ export class SignIn {
 
   // Whose account it is, and the way out of it.
   whose() {
-    return quiet(`You're signed in as ${this.person}. `, el("button", { class: "link", type: "button", onclick: () => this.signOut() }, "Sign out"));
+    const link = (text, go) => el("button", { class: "link", type: "button", onclick: go }, text);
+    return el("div", {}, quiet("Does somebody share a session with you? For that you need no computer: ", link("People", () => { this.leave(); this.people.go(""); this.app.route(); })), quiet(`You're signed in as ${this.person}. `, link("Sign out", () => this.signOut())));
   }
 
   // The account's own page, where somebody can sign out everywhere else, and take a computer out of it.
@@ -221,6 +206,7 @@ export class SignIn {
   async signOut() {
     this.leave();
     this.stays = true;
+    this.people.forget();
     try { await this.account.signOut(); } catch {
       toast("Signed out here only", "You're signed out on this phone. The account service couldn't be reached, so your account's page still lists it. “Sign out everywhere else” there changes that.", { error: true });
     }
@@ -259,7 +245,8 @@ export class SignIn {
       const code = this.kept();
       return code ? this.asks(code, why) : this.sorry("That code has expired", new LinkError("Codes last 10 minutes. Get a new one on that computer, and scan it."));
     }
-    if (why === "phone" || why === "account") return this.app.go(why === "phone" ? "#/phone" : "#/connections");
+    const page = { phone: "#/phone", account: "#/connections", people: "#/people" }[why];
+    if (page) return this.app.go(page);
     return computers ? this.number() : this.none();
   }
 
@@ -312,13 +299,14 @@ export class SignIn {
 
   // Shows a number until somebody has typed it, or goes elsewhere. tapped: a person has asked for it just now. Without that, others who tried many numbers here keep it
   // off the screen for ten minutes, also if the app starts anew.
-  async number(tapped = false) {
-    const { app, account } = this, more = app.computers().length > 0, still = this.begins(more ? "number" : ""), now = { number: "", tried: false, before: false, woke: false, slept: false, lost: false };
-    const got = { from: "", rooms: new Set(), here: [], had: [], lost: 0 }, coming = [], draw = this.draws = this.numberPage(now, more);
+  // guest: { of, as } to wait at somebody else's door, theirs and one's own user name.
+  async number(tapped = false, guest = null) {
+    const { app, account } = this, more = app.computers().length > 0, still = this.begins(guest ? "people" : more ? "number" : ""), now = { number: "", tried: false, before: false, woke: false, slept: false, lost: false };
+    const got = { from: "", rooms: new Set(), here: [], had: [], lost: 0 }, coming = [], draw = this.draws = guest ? this.guestPage(now, guest) : this.numberPage(now, more);
     let end = null, bad = null, over = false; // over: what this phone still says to the door, as it leaves, changes nothing on the screen
     const says = () => { if (!over && still()) got.from ? this.comesIn(got) : draw(); };
     const door = this.door = account.door({
-      name: app.phone(),
+      name: app.phone(), ...(guest && { guest }),
       // The door asks again by itself, for as long as the number is good. Whether anybody answers is said on the screen, and so that it is said soon that somebody does
       // again, that request doesn't ask to wait there for as long as others do.
       ask: async (path, said, how) => {
@@ -335,13 +323,13 @@ export class SignIn {
         if (number) Object.assign(now, { tried: false, before: now.before || now.tried, woke: false, slept: now.woke });
         now.number = number || "";
         awake.keep(!!number && still());
-        if (number && still()) announce(`Type this number on a device that is in already: ${[...number].join(" ")}`);
+        if (number && still()) announce(`${guest ? `Tell ${guest.of} this number` : "Type this number on a device that is in already"}: ${[...number].join(" ")}`);
         says();
       },
       onTried: (_, { asleep }) => { now[asleep ? "woke" : "tried"] = true; says(); },
       onIn: ({ from, codes }) => {
-        got.from = brief(from, NAME);
-        coming.push(...codes.map((code) => this.takes(code, got).then(says)));
+        got.from = guest?.of || brief(from, NAME);
+        coming.push(...codes.map((code) => this.takes(code, got, guest).then(says)));
         says();
       },
     });
@@ -349,11 +337,11 @@ export class SignIn {
     await Promise.all(coming);
     over = true;
     if (this.door === door) this.door = null;
-    if (got.here.length || got.had.length) return this.isIn(got, end, bad, still());
+    if (got.here.length || got.had.length) return this.isIn(got, end, bad, still(), guest);
     if (!still() || !(end || bad)) return;
     this.draws = null;
-    this.sorry("This phone isn't in yet", bad || new LinkError(`The number was typed on ${got.from}, but no computer has answered this phone. One has to be awake and online. Then start again with a new number.`),
-      button(bad?.code === "away" ? "Try again" : "Show a new number", () => this.number(true), "primary"));
+    this.sorry("This phone isn't in yet", bad || new LinkError(`${guest ? `${guest.of} has typed the number` : `The number was typed on ${got.from}`}, but no computer has answered this phone. One has to be awake and online. Then start again with a new number.`),
+      button(bad?.code === "away" ? "Try again" : "Show a new number", () => this.number(true, guest), "primary"));
   }
 
   // The screen with the number. Gives what brings it up to date. now: the number; whether somebody has come with another one since it is there (tried), or while an
@@ -383,13 +371,30 @@ export class SignIn {
     return draw;
   }
 
+  // The same at somebody else's door. Whose it is stands above the number, and the number is for nobody else.
+  guestPage(now, { of, as }) {
+    const digits = el("p", { class: "number" }), says = el("p", { class: "muted", role: "status" }), again = button("New number", () => { now.tried = now.before = now.woke = now.slept = false; this.door?.again(); });
+    const draw = () => {
+      const { number, tried, before, slept } = now, lost = now.lost || navigator.onLine === false;
+      renew(digits, number, () => [el("span", { "aria-hidden": "true" }, number ? `${number.slice(0, 3)} ${number.slice(3)}` : "…"), number && el("span", { class: "sr" }, [...number].join(" "))]);
+      set(says, lost ? "No connection right now. There is a number as soon as there is one." : !number ? (tried || before ? "Another number was typed, so this phone takes a new one. That takes a few seconds." : "Getting a number…")
+        : tried ? `Another number was typed. If that was ${of}, read this one out again.` : slept || before ? "This is a new number. The one before isn't good any more." : `Waiting for ${of}… Good for 10 minutes.`);
+      again.disabled = !number;
+    };
+    draw();
+    this.put(`Your number for ${brief(of, NAME)}`, p("Tell it only to ", b(of), ", by phone or in person."), digits, says,
+      quiet(b(of), ` opens you, @${as}, under People, taps “Let ${brief(as, NAME)} in”, and types it there. You then see what ${of} shares with you, and nothing else.`),
+      el("div", { class: "part" }, again, button("Cancel", () => { this.leave(); this.app.go("#/people"); this.app.route(); })));
+    return draw;
+  }
+
   // One of the codes that let this phone in. It is good for three minutes, so the phone goes to that computer at once. One that fails doesn't stop the others.
-  async takes(text, got) {
+  async takes(text, got, guest) {
     const code = readCode(text), had = code && this.app.whose(code);
     if (had) got.had.push(had);
     if (had || !code || got.rooms.has(code.room)) return;
     got.rooms.add(code.room);
-    try { got.here.push(await this.app.bring(code)); } catch { got.lost++; }
+    try { got.here.push(await this.app.bring(code, guest ? { guest: guest.of } : {})); } catch { got.lost++; }
   }
 
   // The number was right, and codes come from there.
@@ -401,7 +406,12 @@ export class SignIn {
   }
 
   // It is in. Above its sessions stands once who let it in, and which computers are missing and what to do about that. on: somebody still waits for that.
-  isIn({ from, here, had, lost }, end, bad, on) {
+  isIn({ from, here, had, lost }, end, bad, on, guest) {
+    if (guest) {
+      this.came = [b("You're in."), ` When ${guest.of} shares a session, it's here.`];
+      announce(plain(this.came));
+      return on ? this.app.go("#/") : this.draw();
+    }
     const missing = end?.missing || [], n = missing.length + lost, at = this.called(here);
     const says = here.length ? [b("This phone is in,"), ` on ${at}.${at === from ? "" : ` ${from} let it in.`}`] : [b("This phone was in already,"), ` on ${this.called(had)}.`];
     const add = (first) => [` ${first}ap `, addButton(), ", then ", b("Show a number"), "."];
@@ -464,7 +474,7 @@ export class SignIn {
 
   // Which computers this phone could let another one in on. asked: whether all that are connected have said by now if it may.
   able() {
-    const all = this.app.computers(), live = all.filter((c) => c.link.live), known = (c) => this.app.known(c);
+    const all = this.app.computers().filter((c) => !c.guest), live = all.filter((c) => c.link.live), known = (c) => this.app.known(c);
     return { yes: live.filter((c) => known(c)?.all), no: live.filter((c) => known(c) && !known(c).all), away: all.filter((c) => !c.link.live), asked: live.every(known) };
   }
 
@@ -476,7 +486,7 @@ export class SignIn {
     const head = el("h2", { class: "sr", id: "add-h", tabindex: "-1" }, "Add a phone"), why = el("p", { class: "error", id: "add-why", role: "alert", hidden: !error }, error);
     if (!who) {
       this.form = { who: says, draw() {} };
-      return fill(this.add, head, why, p("Sign in here first, and on the new phone as well. It then waits in your account, and shows a number."), this.ways("phone"), this.promise());
+      return put(this.add, head, why, p("Sign in here first, and on the new phone as well. It then waits in your account, and shows a number."), this.ways("phone"), this.promise());
     }
     const go = el("button", { class: "btn primary lg", type: "submit" }, "Let it in"), can = el("p", { class: "muted" }), not = quiet();
     const field = el("input", { class: "field digits", id: "add-number", name: "number", inputmode: "numeric", autocomplete: "off", maxlength: "9", "aria-describedby": "add-says add-why" });
@@ -495,7 +505,7 @@ export class SignIn {
     };
     this.form = { who: says, draw };
     draw();
-    fill(this.add, head, el("p", { id: "add-says" }, "Open slash-rc on the new phone and sign in as ", b(this.name), `, with ${WAYS[who.by] || who.by}. Then type the number that it shows.`), form, can, not);
+    put(this.add, head, el("p", { id: "add-says" }, "Open slash-rc on the new phone and sign in as ", b(this.name), `, with ${WAYS[who.by] || who.by}. Then type the number that it shows.`), form, can, not);
     field.focus();
   }
 
@@ -522,7 +532,7 @@ export class SignIn {
           given.set(c, there);
           more({ codes: [code] });
         } catch (e) {
-          refused.push([c, words(e)]);
+          refused.push([c, reason(e)]);
           more({ missing: [app.called(c)] });
         }
       }));
@@ -534,9 +544,9 @@ export class SignIn {
     go.removeAttribute("aria-busy");
     set(go, "Let it in");
     if (!inside.length && (bad || !end)) {
-      if (!here) return toast("That phone isn't in", words(bad), { error: true });
-      if (bad.code === "signin") return this.addPhone(words(bad));
-      why.textContent = words(bad);
+      if (!here) return toast("That phone isn't in", reason(bad), { error: true });
+      if (bad.code === "signin") return this.addPhone(reason(bad));
+      why.textContent = reason(bad);
       why.hidden = false;
       return field.select();
     }
@@ -550,7 +560,7 @@ export class SignIn {
     if (!here) return toast(title, says.join(" "), { error: !inside.length });
     Object.assign(this, { form: null, added: "done" });
     const head = el("h2", { id: "add-h", tabindex: "-1" }, title);
-    fill(this.add, head, says.map((x, n) => (n ? quiet(x) : p(x))), button("Done", () => app.go("#/connections"), "primary"), button("Add another phone", () => { this.added = ""; this.addPhone(); }));
+    put(this.add, head, says.map((x, n) => (n ? quiet(x) : p(x))), button("Done", () => app.go("#/connections"), "primary"), button("Add another phone", () => { this.added = ""; this.addPhone(); }));
     head.focus();
     announce(says.join(" "));
   }
@@ -592,8 +602,9 @@ export class SignIn {
   // The account, below everything that is connected.
   mine() {
     const { who } = this.account;
-    renew(this.home, JSON.stringify(who), () => [el("h3", { id: "mine-h", tabindex: "-1" }, "Your account"), who
-      ? [p(`Signed in as ${this.person}.`), quiet("Signing out here unpairs nothing, and your computers stay in the account."),
+    renew(this.home, JSON.stringify([who, this.account.handle]), () => [el("h3", { id: "mine-h", tabindex: "-1" }, "Your account"), who
+      ? [el("div", { class: "group" }, el("ul", { role: "list" }, el("li", {}, el("button", { type: "button", onclick: () => this.people.go("") }, el("span", { class: "one" }, b("People"), " ", el("span", {}, this.account.handle ? `You're @${this.account.handle}. Share sessions with somebody, or watch theirs` : "Share sessions with somebody, or watch theirs")), icon("chevron", "chev"))))),
+        p(`Signed in as ${this.person}.`), quiet("Signing out here unpairs nothing, and your computers stay in the account."),
         el("div", { class: "row" }, this.itsPage("Your account's page", "btn"), el("button", { class: "btn", type: "button", onclick: () => this.signOut() }, "Sign out"))]
       : [p("Signed in, this phone can let in another one by a number, and add a computer by its code."), this.ways("account"), this.promise()]]);
   }
@@ -612,6 +623,34 @@ export class SignIn {
     this.draw();
   }
 
+  // A computer has said who was let in there, or may do more there now: { kind, name, at }. Each is said once on this phone, also if it was done at the computer, and the
+  // computer can say it again for a day. all: all of the last day, as a new connection begins. What was before this phone was there is nothing new.
+  letIn(c, some, all = false) {
+    const heard = Date.now(), before = c.letIns;
+    if (all) c.letIns = [];
+    const said = some.filter((x) => x?.at).map((x) => ({ ...x, name: x.kind === "guest" ? userOf(x.name, "somebody") : nameOf(x.name, 60) || "A phone" }));
+    c.letIns.push(...said.filter((x) => !c.letIns.some((y) => came(y) === came(x))).map((x) => before.find((y) => came(y) === came(x)) || { ...x, heard }));
+    if (all && !Array.isArray(c.link.saved?.lets)) this.looked(c, c.letIns);
+    this.tell();
+  }
+  // This phone has just let that person in itself.
+  saw(all, name) {
+    for (const c of all) this.looked(c, c.letIns.filter((x) => x.kind === "guest" && x.name === name));
+    this.tell();
+  }
+  // This browser keeps which ones were seen, for as long as they can come again.
+  looked(c, some) {
+    const had = Array.isArray(c.link.saved?.lets) ? c.link.saved.lets : [];
+    c.link.note({ lets: [...new Set([...had, ...some.map(came)])].filter((x) => Date.now() - x.split(" ")[0] < KEPT_MS) });
+  }
+  // Those that nobody has seen here yet, and that are still let in. A phone that another one has let in is in `met`, with that one's name.
+  unseen() {
+    return this.app.computers().flatMap((c) => {
+      const known = this.app.known(c), there = (x) => (x.kind === "guest" ? known?.guests?.some((y) => y.user === x.name) : known?.all && known.phones.some((y) => y.name === x.name && !y.by && !y.me));
+      return c.letIns.filter((x) => !c.link.saved?.lets?.includes(came(x)) && there(x)).map((x) => ({ ...x, c, one: x }));
+    });
+  }
+
   // They have looked at it, or say that they know.
   sees(which) {
     for (const { c, id } of which) c.link.note({ met: [...(c.link.saved?.met || []), id] });
@@ -625,8 +664,10 @@ export class SignIn {
     const same = new Map();
     for (const x of this.met) same.set(`${x.name}\0${x.by}`, [...(same.get(`${x.name}\0${x.by}`) || []), x]);
     const all = [...same.values()], line = (text, known, look) => el("div", { class: "why" }, el("p", {}, text), look && el("button", { class: "btn", type: "button", onclick: look }, "Look"), el("button", { class: "icon-btn", type: "button", "aria-label": "OK", onclick: known }, icon("cross")));
-    this.news.hidden = $("tabs").hidden || !(this.came || all.length);
-    renew(this.news, JSON.stringify([this.came && plain(this.came), all.map((which) => which.map((x) => [x.id, x.c.place]))]), () => [this.came && line(this.came, () => { this.came = null; this.tell(); }), all.map((which) => {
+    const others = this.unseen(), known = ({ c, one }) => { this.looked(c, [one]); this.tell(); };
+    const says = { guest: () => " was let in as a guest", own: () => " was let in as a phone of your own", phone: () => " was let in at the computer" };
+    this.news.hidden = $("tabs").hidden || !(this.came || all.length || others.length);
+    renew(this.news, JSON.stringify([this.came && plain(this.came), all.map((which) => which.map((x) => [x.id, x.c.place])), others.map((x) => [x.kind, x.name, x.at, x.c.place])]), () => [others.map((x) => line([b(brief(x.name, NAME)), `${(says[x.kind] || says.phone)()} ${dayAndTime(x.at)}, on ${this.called([x.c])}.`], () => known(x), () => { known(x); this.app.look(x.c, x.kind === "guest" ? { guest: x.name } : { phone: x.name }); })), this.came && line(this.came, () => { this.came = null; this.tell(); }), all.map((which) => {
       const [{ c, id, name, by, at }] = which;
       return line([b(name), ` was let in${by && ` by ${by}`} ${dayAndTime(at)}, on ${this.called(which.map((x) => x.c))}.`], () => this.sees(which), () => { this.sees(which); this.app.look(c, id); });
     })]);

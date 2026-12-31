@@ -9,7 +9,7 @@ OpenClaw has [apps](https://docs.openclaw.ai/platforms/ios) of its own for phone
 ## Install
 
 ```sh
-openclaw plugins install git:github.com/30h3/slash-rc@v0.5.0
+openclaw plugins install git:github.com/30h3/slash-rc@v0.6.0
 ```
 
 OpenClaw asks two things, and wants a `y` for each: whether to take a plugin that isn't from ClawHub, its store, and whether to accept what it may do. "Prompt injection: allowed" is what it says there about every plugin. This one puts nothing into a prompt. If OpenClaw's gateway is running, it has the command at once.

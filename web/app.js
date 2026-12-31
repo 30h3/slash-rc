@@ -5,7 +5,7 @@
 // or through a relay in the hosted app.
 import { AskDock, inShort } from "./ask.js";
 import { Computer, local } from "./computer.js";
-import { Connections, facts, fill, opener } from "./connections.js";
+import { Connections, facts, opener } from "./connections.js";
 import { randomId } from "./encode.js";
 import { Large } from "./large.js";
 import { kind, LinkError, places, readCode, release, SignIn } from "./link.js";
@@ -16,8 +16,10 @@ import { gist } from "./plain.js";
 import { Shown } from "./shown.js";
 import { SessionView } from "./sync.js";
 import { Thread } from "./thread.js";
-import { $, announce, brief, confirmIt, dayAndTime, el, inView, listed, set, shortPath, toast } from "./ui.js";
-import { STATES, VERDICT } from "./words.js";
+import { Ideas, OPEN as IDEA_OPEN, Share, Suggested, watchedBy, watching } from "./share.js";
+import { CLEARS_MS, Steer } from "./steer.js";
+import { $, announce, brief, confirmIt, dayAndTime, el, fill, inView, listed, reason, set, shortPath, toast } from "./ui.js";
+import { STATES, VERDICT, nameOf, sessionOf } from "./words.js";
 
 const CLOUD = kind === "cloud";
 document.documentElement.dataset.link = kind;
@@ -36,7 +38,9 @@ const computerAt = (place) => new Computer({ place, onEvent, onStatus, watching:
 const paired = (known = []) => places(local).filter((p) => !known.some((c) => c.place === p)).map(computerAt).filter((c) => c.link.paired);
 const computers = paired(), several = () => computers.length > 1;
 
-const called = (c) => c.name || "your computer"; // between other words
+// Between other words. Of somebody else's computer a guest knows only whose it is: its name is "@ada".
+const called = (c) => (c.guest ? `${ownerOf(c)}'s computer` : c.name || "your computer");
+const ownerOf = (c) => c.owner || "whoever shares this";
 // Where it stands alone: with what tells it from another one of that name.
 const titled = (c) => `${c.name || "Your computer"}${c.since && computers.some((x) => x !== c && x.name.toLowerCase() === c.name.toLowerCase()) ? `, paired ${dayAndTime(c.since)}` : ""}`;
 // In the order of their headings.
@@ -48,7 +52,7 @@ const large = new Large(), shown = new Shown({ large, asked: () => dock.open?.re
 // What lies over a page is about what is there: a picture, a question, where a session is open, a phone that is connected.
 function uncover() {
   large.close();
-  for (const id of ["confirm", "settings", "about", "another", "own"]) $(id).close();
+  for (const sheet of document.querySelectorAll("dialog.sheet[open]")) sheet.close();
 }
 
 // ---------------------------------------------------------------- the connection
@@ -66,6 +70,7 @@ function onStatus(c, { state, detail }) {
     offerAgain(spare);
     spare = null;
   }
+  if (state !== "live") share.draw();
   if (several()) renderList(); // there each says how its connection stands
   connections.news(c);
   refresh();
@@ -80,8 +85,8 @@ function trouble(c) {
   if (here && state !== "down") return null;
   const common = COMMON.has(code), above = several() && (!here || (common && !computers.some((x) => x.link.live)));
   if (!here) return { text: "slash-rc is open in another tab or window of this browser.", does: "Use it here", go: takeOver, above };
-  const why = detail || "Can't reach your computer.", more = !CLOUD ? " Away from home it takes slash-rc Cloud or your own VPN." : common || /awake/.test(why) ? "" : " It has to be awake and online.";
-  const says = (t) => `${several() ? t.replace(/\byour computer\b/i, () => called(c)) : t}${more}`;
+  const why = detail || "Can't reach your computer.", more = !CLOUD ? " Away from home it takes slash-rc Cloud or your own VPN." : common || code === "limit" || /awake/.test(why) ? "" : " It has to be awake and online.";
+  const says = (t) => `${several() || c.guest ? t.replace(/\byour computer\b/i, () => called(c)) : t}${more}`;
   // beside: under its name, where "Not connected" stands already.
   return { text: says(why), beside: says(why.replace(/^Your computer isn't connected\. /, "")), does: "Try now", go: () => { for (const x of above ? computers : [c]) if (!x.link.live) x.link.retry(); }, above };
 }
@@ -129,9 +134,12 @@ document.addEventListener("click", (e) => {
 function onEvent(c, e, d) {
   if (e === "hello") {
     if (!CLOUD && c.version && d.version !== c.version) toast("slash-rc was updated on your computer", "Tap to load the new version.", { onTap: () => location.reload() });
-    Object.assign(c, { device: d.device, version: d.version, called: d.computer || "", pictures: d.pictures || null, loaded: true, round: c.round + 1 });
+    Object.assign(c, { device: d.device && { ...d.device, name: nameOf(d.device.name, 60) }, version: d.version, called: d.computer || "", pictures: d.pictures || null, loaded: true, round: c.round + 1 });
     c.link.note({ seen: Date.now(), since: d.device?.created, ...(d.computer && { computer: d.computer }) });
     c.sessions = new Map(d.sessions.map((s) => [s.sid, heard(c, s)]));
+    steer.hello(c, d);
+    (c.guest ? ideas : suggested).hello(c, d);
+    if (d.letin && !c.guest) signIn?.letIn(c, d.letin, true);
     renderList();
     for (const sid of new Set([c === app.at && app.sid, ...c.views.keys(), ...[...c.outbox.values()].map((m) => m.sid)])) if (sid && !c.sessions.has(sid)) closed(c, sid);
     if (again === c) route(); // the old pairing works after all
@@ -149,20 +157,45 @@ function onEvent(c, e, d) {
     }
     closed(c, d.sid, d, epoch);
   } else if (e === "sync" && onScreen(c, d.sid)) sync(c, d);
+  else if (e === "computer") renamed(c, d.computer);
+  else if (c.guest && ["order", "letin", "notice", "manages"].includes(e)) return; // somebody else's computer has nothing of that to say
+  else if (e === "order") steer.heard(c, d);
+  else if (e === "letin") signIn?.letIn(c, [d]);
+  else if (e === "manages") { // this phone may do more there from now on, or less, with what `hello` would have had
+    steer.hello(c, d);
+    suggested.hello(c, d);
+    if (d.letin) signIn?.letIn(c, d.letin, true);
+    renderList();
+    if (onScreen(c, app.sid)) show({ put: [] });
+  }
+  else if (e === "suggestions") {
+    const x = c.guest ? ideas.heard(c, d) : suggested.heard(c, d);
+    renderList();
+    if (x && !(document.visibilityState === "visible" && (onScreen(c, d.sid) || !$("v-list").hidden))) toast(`${x.user} suggested something`, `${c.sessions.get(d.sid)?.title || ""}${several() ? `, on ${called(c)}` : ""}`, { onTap: () => go(address(c, d.sid)) });
+    if (onScreen(c, d.sid)) show({ put: [] });
+  }
   else if (e === "notice") notice(c, d);
   if (e !== "sync") {
-    const asks = e === "hello" || e === "connections";
+    const asks = e === "hello" || e === "connections" || e === "manages";
     if (asks && signIn && !connections.shows(c)) connections.ask(c); // whether a phone has come in that nobody has seen here yet
     connections.news(c, asks);
   }
   refresh();
 }
 
+// A computer has another name.
+function renamed(c, name) {
+  c.called = name || "";
+  c.link.note({ computer: name });
+  renderList();
+  connections.draw();
+}
+
 // What the computer says of a session, and when the turn began that is running, by this phone's clock: from there it counts by itself. The news
 // takes now longer and now shorter to get here, and the shortest was nearest to the truth.
 function heard(c, s) {
   const at = s.turn == null ? null : Date.now() - s.turn, had = c.sessions.get(s.sid)?.began;
-  return { ...s, began: at !== null && had && Math.abs(at - had) < 2000 ? Math.min(at, had) : at };
+  return { ...sessionOf(s, c.owner), began: at !== null && had && Math.abs(at - had) < 2000 ? Math.min(at, had) : at };
 }
 
 // This phone's own messages that the computer still has beside the conversation.
@@ -222,15 +255,16 @@ function go(hash) {
 function view(id) {
   again = null;
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== id;
-  const session = id === "v-session", adds = id === "v-add", tab = { "v-list": "#/", "v-connections": "#/connections" }[id]; // v-add: see signin.js
+  const session = id === "v-session", people = id === "v-people", adds = id === "v-add" || people, tab = { "v-list": "#/", "v-connections": "#/connections" }[id]; // v-add: see signin.js
   $("tabs").hidden = !tab;
   for (const a of $("tabs").children) a.getAttribute("href") === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   $("bar").classList.toggle("in", session || adds);
   $("back").hidden = !session && !adds;
-  $("back").setAttribute("aria-label", adds ? "Back to connections" : "Back to sessions");
+  $("back").setAttribute("aria-label", people ? signIn.people.back[1] : adds ? "Back to connections" : "Back to sessions");
   $("mark").hidden = session || adds;
   $("conn-to").hidden = session;
-  if (!session) [$("name").textContent, $("subtitle").textContent] = [adds ? "Add a phone" : "", ""];
+  if (!session) [$("name").textContent, $("subtitle").textContent] = [people ? signIn.people.title : adds ? "Add a phone" : "", ""];
+  $("share").hidden = true; // see refresh
   signIn?.shows(id);
 }
 
@@ -261,10 +295,19 @@ function unshown(c, sid, { left, maybe, late }, epoch) {
 // be shared again. word: what the computer says of it, if this phone was there to hear it. If that is `late`, the phone knows already that the
 // session is closed, and this is only about what became of its messages.
 function closed(c, sid, word = {}, epoch = null) {
+  const to = steer.to(c, sid);
+  if (!word.late && !word.cleared && !to && word.why === CLEARED && onScreen(c, sid) && steer.clearing(c, sid)) return holds(c, sid, word, epoch);
+  if (!word.late && holding?.c === c && holding.sid === sid) holding = clearTimeout(holding.timer) || null;
   const lost = unshown(c, sid, word, epoch);
   if (!word.late) {
-    if (onScreen(c, sid)) {
-      toast("Session closed", `${(word.why || "this session isn't shared any more").replace(/^(?!slash-rc)./, (c) => c.toUpperCase())}.`);
+    if (onScreen(c, sid) && to) {
+      go(address(c, to));
+      route();
+      announce("This is the new conversation.");
+    } else if (onScreen(c, sid)) {
+      if (word.cleared) toast("The conversation was cleared", `Type ${toolOf(null).command} on your computer to go on here.`);
+      else if (c.guest) toast("Not shared any more", `${ownerOf(c)} doesn't share this session with you now.`);
+      else toast("Session closed", `${(word.why || "this session isn't shared any more").replace(/^(?!slash-rc)./, (c) => c.toUpperCase())}.`);
       go("#/");
       route(); // now, and not once the page has noticed: the next word that it's closed may be right behind this one
     }
@@ -275,8 +318,20 @@ function closed(c, sid, word = {}, epoch = null) {
   if (!lost.length) return;
   for (const m of lost) c.given.add(m.id);
   const words = lost.map((m) => m.text).filter(Boolean).join("\n\n"), sure = lost.every((m) => m.sure);
-  const all = giveBack(c, sid, words, "", lost.flatMap((m) => m.pictures || []));
+  const all = giveBack(c, to || sid, words, "", lost.flatMap((m) => m.pictures || []));
   toast(`${lost.length > 1 ? `${lost.length} messages` : "Your message"} ${sure ? (lost.length > 1 ? "weren't" : "wasn't") : "may not have been"} delivered`, [words && `“${words.length > 120 ? `${words.slice(0, 120)}…` : words}”`, !all && "Choose the pictures again."].filter(Boolean).join(" "), { error: true });
+}
+
+// This phone has told the session on the screen to start over. The old one has ended, and the new one is a moment away: until then the old one stays.
+let holding = null;
+const CLEARED = "the conversation was cleared"; // what the computer says then (docs/sync.md)
+function holds(c, sid, word, epoch) {
+  clearTimeout(holding?.timer);
+  holding = { c, sid, word, epoch, timer: setTimeout(() => {
+    steer.gaveUp(c, sid);
+    closed(c, sid, { ...word, cleared: true }, epoch);
+  }, CLEARS_MS) };
+  show({ put: [] });
 }
 
 const clean = () => history.replaceState(null, "", "/#/"); // takes a used code out of the address and the history
@@ -307,7 +362,8 @@ const placed = (place = "") => computers.find((c) => c.place === place);
 function toNext() {
   const c = placed(lookAt);
   if (Date.now() > lookUntil || !c?.link.live || !c.loaded) return;
-  const waiting = list.all([c]).filter((x) => x.needs);
+  // A guest is told that something was shared: the latest of that.
+  const waiting = c.guest ? list.all([c]).sort((a, b) => String(b.s.since).localeCompare(String(a.s.since))) : list.all([c]).filter((x) => x.needs || c.suggestions.has(x.s.sid));
   if (!waiting.length) return;
   lookUntil = 0;
   if (!waiting.some(({ s }) => onScreen(c, s.sid))) go(address(c, waiting[0].s.sid));
@@ -325,10 +381,10 @@ function route() {
   const code = readCode(location.hash);
   if (code && computers.length && spent(code)) clean();
   else if (code) return offer(code);
-  if (!computers.length) return showUnpaired(whyUnpaired);
+  if (!computers.length && !(signIn?.people.signedIn && signIn.people.comes(location.hash))) return showUnpaired(whyUnpaired);
   const [, id, place] = SESSION.exec(location.hash) || [], c = (id && placed(place)) || null, sid = c && id;
   if (id && !c) clean(); // of a computer that this browser isn't paired with
-  const to = sid ? "v-session" : location.hash === "#/connections" ? "v-connections" : signIn && location.hash === "#/phone" ? "v-add" : "v-list";
+  const to = sid ? "v-session" : location.hash === "#/connections" ? "v-connections" : signIn && location.hash === "#/phone" ? "v-add" : signIn?.people.comes(location.hash) ? "v-people" : "v-list";
   if (!onScreen(c, sid)) open(c, sid);
   else if ($(to).hidden) uncover();
   view(to);
@@ -338,7 +394,7 @@ function route() {
 }
 addEventListener("hashchange", () => { lookUntil = 0; route(); });
 addEventListener("popstate", () => { if (!$("v-pair").hidden) route(); }); // back from there, to an address that is the same without its code
-$("back").addEventListener("click", () => go(app.sid ? "#/" : "#/connections"));
+$("back").addEventListener("click", () => go(app.sid ? "#/" : $("v-people").hidden ? "#/connections" : signIn.people.back[0]));
 
 // ---------------------------------------------------------------- pairing
 
@@ -431,16 +487,17 @@ function offerMore(code) {
 // A computer that isn't paired yet. The first one gets the place that every release knows, unless another tab has given it away meanwhile, or it is for one that is
 // being paired beside it. What may be left there of one that was paired before is none of its business.
 const coming = new Set();
-function newComputer(code) {
-  const c = computerAt(placed() || [...coming, ...paired(computers)].some((x) => !x.place) ? code.room : "");
+function newComputer(code, guest) {
+  const c = computerAt(guest || placed() || [...coming, ...paired(computers)].some((x) => !x.place) ? code.room : "");
   c.clear();
   return c;
 }
 
 // Pairs with the computer that a code is from, and puts it among those of this browser. patience: for how many milliseconds one that isn't there may still come. The
-// rest is for link.pair.
-async function bring(code, { patience = 0, ...how } = {}) {
-  const had = whose(code), c = had || newComputer(code), until = performance.now() + patience;
+// rest is for link.pair. guest: the user name of whoever shares sessions with this phone from there, if it is a guest. The first place is for a computer of one's own then,
+// and the worker of the place has the words for a guest (notify.js).
+async function bring(code, { patience = 0, guest = "", ...how } = {}) {
+  const had = whose(code), c = had || newComputer(code, guest), until = performance.now() + patience;
   coming.add(c);
   try {
     for (;;) {
@@ -454,6 +511,7 @@ async function bring(code, { patience = 0, ...how } = {}) {
   }
   if (!c.place) try { local?.setItem(USED, code.id); } catch { /* private mode */ }
   whyUnpaired = "";
+  if (guest) c.link.note({ guest });
   if (!had) computers.push(c);
   c.keepOutbox();
   c.link.start();
@@ -548,7 +606,7 @@ function onUnpaired(c, why) {
 // so what belongs to the browser as a whole is that tab's business.
 function leave(c, why, there = false) {
   if (!computers.includes(c)) return; // the computer says it, and the answer to this phone's own request as well
-  const last = computers.length === 1, name = titled(c), here = c === app.at;
+  const last = computers.length === 1, name = titled(c), here = c === app.at, owner = c.guest && ownerOf(c);
   if (last || here || (c === about && $("settings").open) || connections.sheet?.c === c) uncover();
   if (here) {
     Object.assign(app, { at: null, sid: null, view: null });
@@ -562,11 +620,12 @@ function leave(c, why, there = false) {
   if (!there) notify.dropSubscription(c.place);
   renderList();
   connections.draw();
+  if (owner) why = why === "unpaired on the phone" ? `You don't watch what ${owner} shares any more.` : `${owner}'s computer doesn't let this phone in any more.`;
   if (last) {
     whyUnpaired = WHY[why] || why;
     if (!readCode(location.hash) && $("v-pair").hidden) showUnpaired(whyUnpaired);
   } else {
-    toast(`Unpaired from ${name}`, why === "unpaired on the phone" ? "" : WHY[why] || why);
+    owner ? toast(why) : toast(`Unpaired from ${name}`, why === "unpaired on the phone" ? "" : WHY[why] || why);
     if (here) { go("#/"); route(); }
   }
   refresh();
@@ -591,7 +650,7 @@ const list = new SessionList({ computers: inLine, address, titled, state: connec
 
 function renderList() {
   list.draw();
-  const n = list.all().filter((x) => x.needs).length;
+  const n = list.all().filter((x) => x.needs || (!x.c.guest && x.c.suggestions.has(x.s.sid))).length;
   document.title = n ? `(${n}) slash-rc` : "slash-rc";
   try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch { /* not supported */ }
 }
@@ -639,21 +698,31 @@ function open(c, sid) {
   if (sid) requestAnimationFrame(autosize);
 }
 
-const isTalk = (r) => r.kind !== "ask";
+const isTalk = (r) => r.kind !== "ask" || app.at.guest; // a guest can't answer one, so it stands where it was asked
+// What isn't among the computer's records and stands in the conversation all the same: what was ordered here, and what a guest has suggested.
+const beside = () => [...steer.lines(app.at, app.sid), ...(app.at.guest ? ideas.lines(app.at, app.sid, [...app.view.recs.values()]) : [])];
 function records() {
   const mine = [...app.at.outbox.values()].filter((m) => m.sid === app.sid && !app.view.recs.has(m.id)).map((m) => ({ kind: "msg", ...m }));
-  return [...app.view.recs.values()].filter(isTalk).sort((a, b) => a.o - b.o).concat(mine);
+  const all = [...app.view.recs.values()].filter(isTalk).sort((a, b) => a.o - b.o).concat(mine);
+  for (const x of beside()) {
+    const i = IDEA_OPEN.has(x.state) && x.kind === "idea" ? -1 : all.findIndex((r) => r.ts && Date.parse(r.ts) > Date.parse(x.ts)); // what still waits stands at the end
+    all.splice(i < 0 ? all.length : i, 0, x);
+  }
+  return all;
 }
+const TALK = new Set(["msg", "note", "order", "idea", "ask"]);
 
 function show({ put = null, quiet = true }) {
   for (const c of computers) c.keepOutbox();
   if (!app.view || $("v-session").hidden) return;
   $("thread-loading").hidden = !!app.view.epoch;
   $("thread").hidden = !app.view.epoch;
-  const all = records(), { kind, interrupted, helpers } = all.filter((r) => r.kind !== "msg" && r.kind !== "note").at(-1) || {};
+  const all = records(), { kind, interrupted, helpers } = all.filter((r) => !TALK.has(r.kind)).at(-1) || {};
   app.stopped = kind === "turn" && !!interrupted; // or a Deny, which ends the turn as well: it waits to be told what to do
   app.resting = kind === "turn" && !!helpers; // the turn is over, and only its subagents go on (see inTurn)
-  thread.show(all, { put: put && [...put, ...app.at.outbox.values()], older: app.view.older, quiet });
+  const s = app.at.sessions.get(app.sid);
+  if (app.at.guest) app.sees = s ? (s.all ? "You see the session from the beginning" : "You see the session from here on") : app.sees; // for as long as it is on the screen
+  thread.show(all, { put: put && [...put, ...app.at.outbox.values(), ...beside()], older: app.view.older, quiet, begins: app.at.guest ? app.sees || "" : "" });
 }
 
 // Whether a turn runs, and not only subagents that go on after one.
@@ -666,9 +735,10 @@ const barred = () => (app.at ? trouble(app.at) : several() ? computers.map(troub
 function refresh() {
   const one = app.at || computers[0], { state, label } = one ? connected(one) : { state: "unpaired", label: REST.unpaired }, bad = barred();
   // In the lists each has its own, and a page about one more computer isn't about those that are there.
-  $("conn").hidden = one ? !app.at && (several() || ["v-connections", "v-switch", "v-pair", "v-signin", "v-add"].some((id) => $(id)?.hidden === false)) : !!signIn;
+  $("conn").hidden = one ? !app.at && (several() || ["v-connections", "v-switch", "v-pair", "v-signin", "v-add", "v-people"].some((id) => $(id)?.hidden === false)) : !!signIn;
   if ($("conn").dataset.state !== state) $("conn").dataset.state = state;
-  set($("conn-label"), label);
+  const s = app.sid ? app.at.sessions.get(app.sid) : null, guest = !!app.at?.guest;
+  set($("conn-label"), guest && state === "live" && s ? `Shared by ${ownerOf(app.at)}` : label);
   set($("conn-to"), one?.link.live && one.name ? ` to ${one.name}` : "");
   $("banner").hidden = !bad;
   if (bad) {
@@ -679,19 +749,24 @@ function refresh() {
   signIn?.draw();
   const { at: c } = app;
   if (!app.sid || !app.view || $("v-session").hidden) return;
-  const s = c.sessions.get(app.sid), tool = toolOf(s), ready = c.link.live && app.synced;
+  const tool = toolOf(s), ready = c.link.live && app.synced;
   if (s) {
-    thread.names(tool);
-    const st = stateOf(s), now = STATES[st] || st, more = [tool.app, innerWidth >= 600 && shortPath(s.cwd, 40)].filter(Boolean).map((x) => ` · ${x}`);
+    thread.names(tool, guest ? { owner: ownerOf(c), me: c.device?.name } : null);
+    const st = stateOf(s), there = watchedBy(watching(s)), now = !c.link.live ? "" : guest ? GUEST[st]?.replace("%", ownerOf(c)) || st : there && !["waiting", "computer", "mayAsk", "offline"].includes(st) ? there : STATES[st] || st, more = (now ? [tool.app, innerWidth >= 600 && shortPath(s.cwd, 40)] : []).filter(Boolean).map((x) => ` · ${x}`);
     $("name").textContent = s.title;
-    if ($("subtitle").textContent !== now + more.join("")) $("subtitle").replaceChildren(el("span", { class: "now", data: { state: st } }, now), el("span", { class: "more" }, more.map((x) => el("span", {}, x))));
+    if ($("subtitle").textContent !== (now && ` · ${now}`) + more.join("")) $("subtitle").replaceChildren(now && el("span", { class: "sep", "aria-hidden": "true" }, " · "), el("span", { class: "now", data: { state: guest || !now ? "" : st } }, now), el("span", { class: "more" }, more.map((x) => el("span", {}, x))));
   }
+  $("share").hidden = !share.can({ c, s });
   c.album.fill();
-  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready, round: c.round, turn: inTurn(s) || s?.turn === undefined, tool, me: c.device?.id, project: brief(s?.title || "this session"), computer: c.name || "your computer", status: c.link.live ? "This phone is catching up." : "This phone isn't connected." });
+  dock.update(guest ? [] : [...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready, round: c.round, turn: inTurn(s) || s?.turn === undefined, tool, me: c.device?.id, project: brief(s?.title || "this session"), computer: c.name || "your computer", status: c.link.live ? "This phone is catching up." : "This phone isn't connected." });
   const works = s?.state === "working", { helpers = 0, began = null } = s || {};
   thread.at(works && ready && !dock.open ? { turn: inTurn(s), began, helpers } : null, works);
+  suggested.draw(!!dock.open);
+  steer.models();
+  share.draw();
   box();
 }
+const GUEST = { idle: "live", working: "working", waiting: "waiting for %", computer: "waiting for %", offline: "not reachable" };
 
 // The message box, and what it is for: a message, or while a request is open an answer to that. typed: somebody is writing in it right now.
 const stopping = new Set(); // the copies of sessions that were told to stop, and haven't answered yet
@@ -709,7 +784,13 @@ $("send").addEventListener("click", (e) => {
 });
 function box(typed = false) {
   const { at: c, sid } = app, s = c?.sessions.get(sid);
+  if (!s && app.view) { // it has ended, and what comes in its place is on its way
+    input.disabled = $("send").disabled = true;
+    steer.list("", false);
+    $("note").hidden = true;
+  }
   if (!s || !app.view) return;
+  if (c.guest) return boxOfGuest(c, s);
   const { id, app: name, who } = toolOf(s), ready = c.link.live && app.synced, ask = dock.open?.box, text = input.value.trim(), halts = stopping.has(app.view);
   const pictures = c.picturesOf(sid), full = !!text || pictures.length > 0, why = noPictures(), many = roomLeft() < 0;
   const deaf = !!s.over || (s.inbox === false && ask?.to !== "answer"); // an answer doesn't go the way that messages go
@@ -728,7 +809,9 @@ function box(typed = false) {
   send.setAttribute("aria-label", does === "stop" ? `Stop ${who}` : { deny: "Deny and send", answer: "Send answer" }[ask?.to] || "Send");
   if (does === "stop" && halts) send.setAttribute("aria-busy", "true");
   else send.removeAttribute("aria-busy");
+  const aside = steer.list(text, ready && !ask && !deaf && !pictures.length);
   const note = $("note"), says = s.over ? "This session is closed: nothing can be sent to it." : deaf ? s.deaf || `This ${name} can't take messages from a phone${id === "claude" ? ": that needs version 2.1.224 or later" : ""}. You can follow it and answer its prompts.`
+    : aside ? aside
     : pictures.length && why ? why : pictures.length && many ? `${c.pictures.most} pictures at most can go together. Take some out, and send them after these.`
       : ask ? full && !dock.open.sending && ask.line : reachable(s) ? "" : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is.";
   note.hidden = !ready || !says;
@@ -738,11 +821,27 @@ function box(typed = false) {
   autosize(); // it can take two lines
 }
 
-const reason = (e) => (e instanceof LinkError ? e.message : "Something went wrong. Try again.");
+// The same on the phone of somebody who watches: what they write is a suggestion.
+function boxOfGuest(c, s) {
+  const text = input.value.trim(), owner = ownerOf(c), wrong = text ? ideas.wrong(c, s.sid, text) : "", off = !s.suggest, send = $("send"), note = $("note"), hint = `Suggest something to ${owner}`;
+  input.disabled = off;
+  $("picture").hidden = $("along").hidden = true;
+  send.dataset.does = "send";
+  send.disabled = !c.link.live || !app.synced || off || !text || !!wrong;
+  send.setAttribute("aria-label", "Suggest");
+  const says = off ? "Nothing can be suggested here right now." : wrong;
+  note.hidden = !c.link.live || !says;
+  set(note, says);
+  if (input.placeholder === hint) return;
+  input.placeholder = $("input-label").textContent = hint;
+  autosize();
+}
+
 const say = (what, e) => toast(what, reason(e), { error: true });
 
 async function act(what, id) {
   const { at: c, sid, view: v } = app, { link, outbox, underway, ahead } = c;
+  if (what === "unsuggest") return ideas.takeBack(c, sid, id);
   if (what === "older") {
     try {
       v.prepend(await link.request("GET", `/api/sessions/${sid}/items`, { epoch: v.epoch, before: v.first }));
@@ -944,6 +1043,12 @@ $("compose").addEventListener("submit", (e) => {
   const text = input.value.trim(), pictures = c.picturesOf(sid), card = dock.open, to = card?.box.to;
   box();
   if ($("send").disabled || $("send").dataset.does !== "send") return;
+  if (c.guest) {
+    emptied();
+    return void ideas.send(c, sid, text);
+  }
+  const command = !card && !pictures.length && steer.meant(text);
+  if (command) return void steer.run(command);
   if (to === "deny" && VERDICT.test(text)) return toast("Nothing was sent", `A yes or no in words doesn't count here. Use the buttons, or write what ${who()} should do instead.`);
   const now = card?.rec.id || "", others = [...meant, ...pictures.map((p) => p.meant)].filter((id) => id !== now);
   if (others.length) return stillMeant(card, others.some(Boolean));
@@ -1109,18 +1214,36 @@ let about = null; // the computer that this sheet is about
 function settings(c, s = null, title = "Settings") {
   const { app: runs, who } = toolOf(s), day = (ts) => (ts ? new Date(ts).toLocaleDateString() : "—");
   about = c;
-  $("settings-h").textContent = !s ? title : CLOUD ? "Where this session is open" : "This session";
-  $("session-actions").hidden = !s;
+  const guest = !!c?.guest;
+  $("settings-h").textContent = !s ? title : "This session";
+  $("session-actions").hidden = !s || guest;
+  $("place-h").hidden = !CLOUD;
   $("goes-on").textContent = `${who} keeps working on the computer.`;
-  facts($("facts"), !c ? [["Paired as", !computers.length && "Not paired"], ["App release", release]] : [["Paired as", c.device?.name || "—"], ["Paired on", day(c.since)], ["Computer", title !== titled(c) && (c.name || location.host)], ["Connection", CLOUD ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", c.version || "—"], ["App release", release], ["Session", s && (s.cwd || s.title)], ["Runs in", s && runs]]);
+  facts($("facts"), !c ? [["Paired as", !computers.length && "Not paired"], ["App release", release]] : [["Shared by", guest && ownerOf(c)], ["You see it", guest && s && (s.all ? "From the beginning" : `Since ${dayAndTime(s.since).replace(/^(at|on) /, "")}`)], ["Paired as", c.device?.name || "—"], ["Paired on", day(c.since)], ["Computer", !guest && title !== titled(c) && (c.name || location.host)], ["Connection", CLOUD ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", c.version || "—"], ["App release", release], ["Session", s && !guest && (s.cwd || s.title)], ["Runs in", s && runs]]);
   $("phone-actions").hidden = !c;
+  $("unpair").textContent = guest ? `Stop watching what ${ownerOf(c)} shares` : "Unpair this phone";
+  $("rename-computer").hidden = !!s || !c?.steers || !c.link.live;
   if ($("settings").open) $("settings-h").focus(); // from the list of all computers, which is gone now
   else $("settings").showModal();
-  if (s && CLOUD) connections.follow(c, s.sid);
+  drawDoes();
+  if (guest) connections.session = null;
+  else if (s && CLOUD) connections.follow(c, s.sid);
   else if (s) connections.stops(c);
   drawComputers();
   renderNotify();
 }
+// What one's own phone can do with the session that this sheet is about, or why it can't.
+function drawDoes() {
+  if (!$("settings").open || !app.sid) return;
+  const { at: c, sid } = app, s = c.sessions.get(sid), can = !!s && !c.guest && c.steers && c.link.live, uses = can ? steer.uses(c, sid) : null;
+  const lines = !can || about !== c || $("session-actions").hidden ? [] : [{ key: "name", name: "Rename session", says: s.title, tap: () => { $("settings").close(); steer.name(c, sid); } }, uses && !uses.why && { key: "model", name: "Model", says: uses.says, tap: () => { $("settings").close(); steer.choose(c, sid); } }].filter(Boolean);
+  fill($("does-list"), lines, opener);
+  $("session-does").hidden = !lines.length;
+  $("does-note").hidden = !uses?.why;
+  set($("does-note"), uses?.why || "");
+}
+$("rename-computer").addEventListener("click", () => { const c = about; $("settings").close(); steer.name(c); });
+$("share").addEventListener("click", () => share.open());
 $("menu").addEventListener("click", () => settings(app.at || (several() ? null : computers[0] || null), app.at?.sessions.get(app.sid)));
 $("more").addEventListener("click", () => $("another").showModal());
 
@@ -1132,6 +1255,7 @@ function drawComputers() {
   fill($("computer-list"), several() ? inLine().map(line) : [], opener);
 }
 
+// A browser's push has no words in it, so for one's own sessions there is one sentence (sw.js). What these say is the same on every phone; `told` puts in when it comes.
 const NOTIFY = {
   on: ["On. When a session needs you and this app is closed, this phone shows “A session needs your attention.” and nothing else.", "Turn off"],
   off: ["Off. When a session needs you and this app is closed, this phone can show “A session needs your attention.” Your work is never in it.", "Turn on"],
@@ -1142,6 +1266,8 @@ const NOTIFY = {
   unavailable: ["Your computer can't be reached to set them up right now.", null],
   refused: ["This browser didn't set them up for one more computer. Those of your other computers go on as they were.", "Try again"],
 };
+const told = (c, text) => (c.guest ? text.replace("a session needs you", `${ownerOf(c)} shares a session with you`).replace("A session needs your attention.", "Someone shared a session with you.")
+  : c.shares ? text.replace("a session needs you", "a session needs you, or somebody suggests something for one,") : text);
 // Each computer sends its own, so they are on or off for each. state: if that is known already.
 async function renderNotify(state = null) {
   const c = about;
@@ -1149,7 +1275,7 @@ async function renderNotify(state = null) {
   if (!c) return void (await Promise.all(computers.map(async (x) => { x.notifies = await notify.state(x); drawComputers(); })));
   const now = (c.notifies = state || (await notify.state(c))), [text, button] = NOTIFY[now];
   if (c !== about) return;
-  $("notify-text").textContent = text;
+  $("notify-text").textContent = told(c, text);
   $("notify-go").hidden = !button;
   $("notify-go").textContent = button || "";
   $("notify-test").hidden = now !== "on";
@@ -1193,12 +1319,15 @@ $("turn-off").addEventListener("click", async () => {
 async function unpair(c) {
   const { link } = c, many = several();
   for (const id of ["settings", "about"]) $(id).close();
-  if (!(await confirmIt(many ? `Unpair this phone from ${brief(called(c), 40)}?` : "Unpair this phone?", `It won't see or control ${many ? "the sessions there" : "your sessions"} until you pair it again with a new code. ${connections.closing(c)}`.trim(), "Unpair"))) return;
+  if (c.guest) {
+    const owner = ownerOf(c);
+    if (!(await confirmIt(`Stop watching what ${owner} shares?`, `${owner} has to let this phone in again before you see anything there, with a new number.`, "Stop watching"))) return;
+  } else if (!(await confirmIt(many ? `Unpair this phone from ${brief(called(c), 40)}?` : "Unpair this phone?", `It won't see or control ${many ? "the sessions there" : "your sessions"} until you pair it again with a new code. ${connections.closing(c)}`.trim(), "Unpair"))) return;
   try {
     await notify.turnOff(c);
     await link.unpair();
   } catch (e) {
-    if (e.code !== "unpaired") toast("Unpaired here only", "Your computer couldn't be reached. Remove this phone there too: ~/.slash-rc/slash-rc devices, then unpair and its id.", { error: true });
+    if (e.code !== "unpaired") c.guest ? toast("Stopped here only", `${ownerOf(c)}'s computer couldn't be reached, and still lists you as a guest.`, { error: true }) : toast("Unpaired here only", "Your computer couldn't be reached. Remove this phone there too: ~/.slash-rc/slash-rc devices, then unpair and its id.", { error: true });
   }
 }
 $("unpair").addEventListener("click", () => unpair(about));
@@ -1207,14 +1336,51 @@ $("unpair").addEventListener("click", () => unpair(about));
 
 const connections = new Connections({
   way: CLOUD ? "cloud" : "home", computers: inLine, called, titled, state: connected, trouble, unpair, phone: deviceName,
-  settings: (c) => settings(c, null, titled(c)), tool: (c, sid) => toolOf(c.sessions.get(sid)), said: (c) => signIn?.heard(c),
+  settings: (c) => settings(c, null, titled(c)), tool: (c, sid) => toolOf(c.sessions.get(sid)), said(c) {
+    if (c.known?.guests) c.shares = c.steers = true; // it was let in as somebody's own only now
+    signIn?.heard(c);
+    share.draw();
+  },
 });
+
+// ---------------------------------------------------------------- names, models, commands, and people who watch
+
+const now = () => (app.sid && app.view && !$("v-session").hidden ? { c: app.at, sid: app.sid, s: app.at.sessions.get(app.sid), view: app.view } : null);
+function drawn() {
+  if (app.sid) show({ put: [] });
+  drawDoes();
+  refresh();
+}
+const steer = new Steer({
+  at: now, tool: (c, sid) => toolOf(c.sessions.get(sid)), called, drawn, emptied, renamed,
+  cleared: (c, sid) => { if (holding?.c === c && holding.sid === sid) closed(c, sid, holding.word, holding.epoch); },
+});
+const share = new Share({ at: now, people: () => signIn?.people || null, ask: (c) => connections.ask(c), name: (c, sid) => steer.name(c, sid), drawn });
+const suggested = new Suggested($("suggested"), {
+  at: now, drawn, who: () => who(),
+  // An order, if the text is a name alone and this tool takes any: { name, warn, asking }. Whether the session has such a command, the computer says once it is tapped.
+  command({ c, sid, s }, text) {
+    const [, name] = /^\/(\S+)$/.exec(text) || [];
+    if (!name || !s?.orders || s.orders === "tool") return null;
+    const menu = s.orders === "ok" ? steer.menu(c, sid) : {};
+    return { name, warn: menu?.commands?.find((x) => x.name === name)?.warn || "", asking: !menu };
+  },
+  gives(c, sid, name) { steer.gives = { c, sid, name }; },
+});
+const ideas = new Ideas({ drawn, back: (c, sid, text) => giveBack(c, sid, text) });
 
 // Signing in, and letting phones in by a number: only where there is an account service.
 const signIn = SignIn && new SignIn({
   storage: local, computers: () => computers, called, phone: deviceName, safari: inSafari, clean, route, go, whose, bring, pair, known: (c) => connections.known(c),
   show(id) { open(null, null); view(id); refresh(); },
-  look(c, id) { go("#/connections"); route(); connections.open(c, id); },
+  // which: the id of a phone there, or a name: { guest } or { phone }.
+  look(c, which) {
+    go("#/connections");
+    route();
+    const { phones = [], guests = [] } = c.known || {}, id = typeof which === "string" ? which : which.guest ? guests.find((g) => g.user === which.guest) : phones.find((p) => p.name === which.phone);
+    if (id) connections.open(c, typeof id === "string" ? id : which.guest ? `guest-${id.id}` : id.me ? "me" : id.id);
+  },
+  drawn, share(c, sid) { go(address(c, sid)); route(); share.open(); }, ask: (c) => connections.ask(c),
 });
 
 // ---------------------------------------------------------------- start
@@ -1230,7 +1396,7 @@ letters();
 document.addEventListener("visibilitychange", letters);
 
 notify.registerWorker({ onNew: () => toast("slash-rc has a new version", "Tap to load it.", { onTap: () => location.reload() }), onNext: (place) => go(`#/next${place && `/${place}`}`) });
-if (CLOUD) notify.tidy(computers.map((c) => c.place));
+if (CLOUD) notify.tidy(computers.map(({ place, guest }) => ({ place, guest })));
 
 Promise.all(computers.map(async (c) => (await c.restore()).map((x) => [c, ...x]))).then((all) => {
   const lost = all.flat();

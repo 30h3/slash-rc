@@ -7,6 +7,7 @@ import { Link, LinkError } from "./link-base.js";
 import { keyPair } from "./noise.js";
 import { codeKeys, commitment, digits, isNonce, newNonce, ownsRoom, readCode } from "./pair-code.js";
 import { Line, routeKey } from "./relay.js";
+import { nameOf } from "./words.js";
 
 export { LinkError, readCode, RELEASE as release };
 export { SignIn } from "./signin.js"; // null in an app that was built without an account service (tools/build-app.mjs)
@@ -29,11 +30,26 @@ const WHY = {
   4400: ["This page and the relay don't understand each other. Close it and open it again.", { code: "version", wait: 30e3 }],
   4404: ["Your computer isn't connected. It has to be awake and online, with a session shared by /slash-rc cloud. If you removed this phone there, pair it again.", { code: "away" }],
   4409: ["slash-rc is open in another tab or window of this browser.", { code: "elsewhere" }],
-  4429: ["This computer has used its share of the relay for now.", { code: "limit", wait: 60e3 }],
+  4429: ["Many connections at once. Trying again in a few seconds.", { code: "limit", wait: 15e3, least: 2 / 3 }],
 };
-function explain(code) {
-  const [text, { wait = 0, ...more }] = WHY[code] || (code >= 4400 ? WHY[4400] : ["The connection was lost.", { code: "network" }]);
-  return Object.assign(new LinkError(text, more), wait ? { waitMs: wait * (0.5 + Math.random() / 2) } : {});
+// The relay says which limit it was. What each means, and while pairing, where nothing goes on by itself.
+const DAY = "This computer has sent all that it can through slash-rc Cloud today. It goes on after midnight UTC.";
+const LIMIT = {
+  day: [DAY, { code: "limit", wait: 5 * 60e3 }],
+  calls: ["This phone has connected too often. Trying again in a minute.", { code: "limit", wait: 75e3, least: 0.8 }],
+};
+const PAIRS = { day: DAY, calls: "Too many tries with this code. Try again in a minute.", "": "Many connections at once. Try again in a few seconds." };
+// One from before that doesn't. It has the same code for two things: many calls at once, which is over in seconds, and all that a computer may send in a day. Only a connection that was open
+// can't be cut off for the first. So that one is sure, and after some calls in a row that were turned away it may be so.
+const SPENT = ["This computer has sent all that it can through slash-rc Cloud today. This phone keeps trying.", { code: "limit", wait: 60e3 }];
+const MAYBE = ["slash-rc Cloud still turns this phone away. This computer may have sent all that it can today. This phone keeps trying.", { code: "limit", wait: 60e3 }];
+const CALLS = 3; // after so many in a row
+// A call that comes too early waits at the relay for up to 12 seconds (relay/src/relay.mjs), so the line itself has 15 to open (relay.js), and only then the computer its
+// time to greet this phone. A try that ends sooner only makes the next one wait longer.
+const LINE_MS = 15e3, GREET_MS = 12e3;
+function explain(code, why = WHY[code]) {
+  const [text, { wait = 0, least = 0.5, ...more }] = why || (code >= 4400 ? WHY[4400] : ["The connection was lost.", { code: "network" }]);
+  return Object.assign(new LinkError(text, more), wait ? { waitMs: wait * (least + Math.random() * (1 - least)) } : {});
 }
 const lineError = (e) => (e instanceof LinkError ? e : explain(e?.code || 4400));
 
@@ -57,7 +73,7 @@ class CloudLink extends Link {
   // WebSocket and socketOptions are for tests, which run this outside a browser.
   constructor({ relay = RELAY, place = "", WebSocket = globalThis.WebSocket, socketOptions, ...rest } = {}) {
     super(rest);
-    Object.assign(this, { slot: slotOf(place), relay, WebSocket, socketOptions, line: null, channel: null, waiting: new Map(), last: 0 });
+    Object.assign(this, { slot: slotOf(place), relay, WebSocket, socketOptions, line: null, channel: null, waiting: new Map(), last: 0, turned: 0, spent: false, setupMs: LINE_MS + GREET_MS });
     this.saved = this.read();
     this.stored = !!this.saved; // or it lasts only for this visit
   }
@@ -127,6 +143,7 @@ class CloudLink extends Link {
         return await this.pairOnce(code, me, name, (...a) => { reached = true; onNumber(...a); }, signal);
       } catch (e) {
         const error = signal?.aborted ? new LinkError("Not paired.", { code: "unwanted" }) : lineError(e);
+        if (error.code === "limit") throw new LinkError(PAIRS[e.why] || PAIRS[""], { code: "limit" }); // nothing does that here by itself
         if (error.code === "refused") this.keep(HALF, null);
         if (!reached || !left || !["network", "restart", "busy", "away"].includes(error.code)) throw error;
         onNumber(null);
@@ -163,7 +180,7 @@ class CloudLink extends Link {
       say({ k: "nonce", n: toB64u(mine) });
       const reveal = await next();
       if (!isNonce(reveal.n) || commitment(fromB64u(reveal.n)) !== commit.c) throw new LinkError("Something between this phone and your computer changed what they said to each other, so this code can't be used. Get a new one, and tell whoever runs the relay.", { code: "tampered" });
-      const computer = String(about?.name || "your computer").slice(0, 60);
+      const computer = nameOf(about?.name, 60) || "your computer";
       onNumber(digits(channel.hash, mine, fromB64u(reveal.n)), computer);
       const done = await next(); // once the person has typed it
       if (done.k !== "paired" || typeof done.device?.id !== "string" || !isNonce(done.psk)) throw new LinkError("The computer's answer didn't check out. Get a new code there.", { code: "answer" });
@@ -194,9 +211,10 @@ class CloudLink extends Link {
       ({ channel } = await dial(line, SESSION, { relay: line.at.host, room: me.room, device: me.id }, { s: me.key, rs: me.peer, psk: me.psk }));
     } catch (e) {
       line.close();
-      throw lineError(e);
+      if (e?.code !== 4429) throw lineError(e);
+      throw explain(4429, LIMIT[e.why] || (this.spent ? SPENT : ++this.turned >= CALLS ? MAYBE : undefined));
     }
-    Object.assign(this, { line, channel, last: 0, outdated: null });
+    Object.assign(this, { line, channel, last: 0, outdated: null, turned: 0, spent: false });
     this.say({ k: "open", app: RELEASE, api: API, watch: this.follow(), visible: this.shown });
     line.listen((frame) => {
       let m;
@@ -206,7 +224,8 @@ class CloudLink extends Link {
     });
     const code = await line.closed;
     if (this.outdated) throw this.outdated;
-    if (code !== 1000) throw explain(code);
+    if (code === 4429) this.spent = !line.why;
+    if (code !== 1000) throw explain(code, LIMIT[line.why] || (this.spent ? SPENT : undefined));
   }
 
   told(m) {

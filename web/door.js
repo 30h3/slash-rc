@@ -293,9 +293,9 @@ export class Door {
 // ---------- the device that is in already ----------
 
 export class Opener {
-  // from: what this device is called.
+  // from: what this device is called, which only a phone of the person's own hears. A guest's hears whose it is.
   constructor({ ask, host, from, account, guest, store, clock = () => Date.now(), sleep = pause, random = chance }) {
-    Object.assign(this, { ask, host, from, guest: checked(guest), no: errors("device", account, guest), store: kept(store), clock, sleep, random });
+    Object.assign(this, { ask, host, from: guest ? `@${guest.of}` : from, guest: checked(guest), no: errors("device", account, guest), store: kept(store), clock, sleep, random });
   }
 
   // The numbers that were typed here in the last ten minutes, and when.

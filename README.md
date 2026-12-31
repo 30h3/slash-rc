@@ -25,7 +25,7 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | **[GitHub Copilot CLI](adapters/copilot/README.md)** | `copilot plugin marketplace add 30h3/slash-rc`, then `copilot plugin install slash-rc@slash-rc` | `/settings experimental on` once, then `/slash-rc` |
 | **[Antigravity CLI](adapters/antigravity/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install antigravity` | `/slash-rc`, and yes to its `bell.sh`. A prompt opens where you last were, and a key brings it from your phone to the computer |
 | **[Hermes Agent](adapters/hermes/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install hermes` | `/slash-rc` |
-| **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.5.0` | `/slash-rc` |
+| **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.6.0` | `/slash-rc` |
 
 Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code in a terminal; what it says about phones, Cloud and chat apps goes for every tool.
 
@@ -84,6 +84,8 @@ Checked on 2026-12-30 with version 0.5.0, and *Claude Code* on 2026-12-29 with 0
 | Stop | In tmux at once. Elsewhere at the next step, or at an open prompt | Yes | Yes | Yes |
 | [What is connected](#what-is-connected) | **Connections** in the app: your phones and chat apps, and which session each of them gets. With Cloud, a phone of your own can end each of these | Yes | Yes | |
 | Several computers in one app | With Cloud. Each is paired with a code of its own, and its sessions stand under its name | Yes | Yes | |
+| [People who watch](#people-who-watch) | With Cloud, and an account for both. They see what you share and suggest; you send it or don't | Yes | Yes | |
+| Models and commands from the phone | With Cloud, on a phone of your own, in Claude Code only: **Model** in the session's menu, and `/` in the box. `/clear` takes the phone along to the new session | Yes | Yes, with a stand-in for Claude Code | On 2.1.358 |
 | Notifications on a locked phone | Web Push, over HTTPS only: with Cloud, not at home. No content, ever | With a stand-in for the push service | The settings | |
 
 Version 0.1.0 was also used with DeepSeek V4.1 Flash through OpenRouter, and paired with a real iPhone on iOS 18.7, in a flow that has since been replaced.
@@ -190,17 +192,20 @@ The iPhone app has it, too, from the next build on. So far that has been tried o
 
 You can share a session with somebody else. They get it from then on, or with everything so far, and can't send, allow or stop anything. That takes slash-rc Cloud, and an account for both of you.
 
-**The computer's side of this is there, and the apps have no screens for it yet.** Until they do, it is for whoever writes an app of their own.
+In the web app, for both of you. New, and tested with a browser, a relay and an account service on one computer, not yet between two people.
 
-1. Each of you picks a user name in the account, and one asks the other to connect.
-2. Their phone shows a 6-digit number. Take it from them in person or on the phone, and type `/slash-rc confirm @bob 482913`. That is once for each phone.
-3. `~/.slash-rc/slash-rc share <id> @bob` shares a session, and `… @bob everything` with what was said before. `unshare` ends it, and so does the end of the session. `status` says who can watch.
+1. Under **Connections**, then **People**, each of you picks a user name, and one asks the other to connect.
+2. Their phone shows a 6-digit number: they tap you there, then **Show a number**. Take it from them in person or on the phone, tap them on yours, and type it under **Let bob in**. That is once for each phone.
+3. The button at the top of a session shares it, and ends that again. So does the end of the session. The line below its name says who is watching.
+4. What they suggest comes up as a card in the session. It goes to the tool only if you send it, as theirs or as yours.
+
+At the computer: `/slash-rc confirm @bob 482913`, `~/.slash-rc/slash-rc share <id> @bob` (`… @bob everything` with what was said before), `unshare`, and `status`.
 
 **They read whatever the tool prints from then on.** [What a guest can and can't do](docs/cloud/threat-model.md#people-you-share-with).
 
 ## Notifications
 
-With Cloud, turn them on in the app's settings; on an iPhone the app has to be on the Home Screen. Your computer sends them to the push service of the phone's browser, and all they ever say there is "A session needs your attention." They go out when nobody has answered for 10 seconds.
+With Cloud, turn them on in the app's settings; on an iPhone the app has to be on the Home Screen. Your computer sends them to the push service of the phone's browser, and all they ever say there is "A session needs your attention.", or "Someone shared a session with you." on the phone of a guest. The first one goes out when nobody has answered for 10 seconds, and when somebody suggests something while none of your phones has the app open.
 
 Browsers allow this only over HTTPS, so the web app at home can't have it. There, notices show while the app is open. The [iPhone app](ios/README.md) will have it at home as well, through [a small server that learns nothing about your work](docs/push.md). If you want more, `notify.ntfy` posts "Claude Code needs your attention." to an [ntfy](https://ntfy.sh) topic: whoever runs that server or knows the topic can read it.
 
