@@ -91,6 +91,22 @@ test("after signing in with Apple the app offers a name, until somebody has one 
   assert.match(now.waits, /^You can pick one on [A-Z][a-z]+ \d+(, \d+)?\. You picked one not long ago, before you deleted your account\.$/);
 });
 
+test("somebody is reported by a mail that nobody sends for them, and can be blocked in the same place", { skip }, async (t) => {
+  const a = await Accounts.start(t), ada = await person(a, "ada"), bob = await person(a, "bob");
+  await bob.asks("ada");
+  await ada.sees();
+  a.heard.length = 0;
+  const { mail, blocked } = await ada.do("report", { who: "bob" }), { protocol, pathname, searchParams } = new URL(mail);
+  assert.deepEqual([protocol, pathname, searchParams.get("subject"), blocked, a.heard], ["mailto:", "hello@slash-rc.ai", "Report: @bob", false, []], "the service hears nothing of it");
+  assert.match(searchParams.get("body"), /^I want to report @bob\.\r\nMy user name: @ada\r\n\r\nWhat happened, and when:/);
+  assert.equal((await ada.do("report", { who: "bob", block: true })).blocked, true);
+  assert.deepEqual([count(a, "POST /v1/people/block"), await ada.sees()], [1, { blocked: ["@bob"] }]);
+  // Connected, and not looked at on this phone since: the name is enough.
+  const cy = await person(a, "cyd");
+  await cy.asks("ada");
+  assert.equal((await ada.do("report", { who: "cyd", block: true })).blocked, true);
+});
+
 test("two people connect: asked, accepted, seen by both under the same id, and ended", { skip }, async (t) => {
   const a = await Accounts.start(t), ada = await person(a, "ada"), bob = await person(a, "bob");
   assert.deepEqual(await ada.sees(), {});

@@ -40,6 +40,13 @@ public final class People {
   /// Whom something is just being done about, by `id`, or "" for a name that was typed.
   public private(set) var busy: Set<String> = []
 
+  /// What blocking somebody does.
+  public static let blocking = "That ends what you two share now, and they can’t ask you again. They aren’t told."
+
+  /// Whoever has that name, among those that this knows. If nobody has, the name is what the service goes by.
+  public func named(_ name: String) -> Someone { (connected + asks + asked).first { $0.name == name } ?? Someone(id: name, name: name, since: nil) }
+  public func isBlocked(_ name: String) -> Bool { blocked.contains { $0.name == name } }
+
   @ObservationIgnored unowned let account: Account
   init(_ account: Account) { self.account = account }
 

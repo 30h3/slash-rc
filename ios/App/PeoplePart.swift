@@ -62,11 +62,15 @@ struct PeoplePart: View {
           Rule()
           ForEach(people.asks) { one in
             VStack(alignment: .leading, spacing: 10) {
-              VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: one.title).style(Theme.body, bold: true).foregroundStyle(Theme.ink)
-                Text(verbatim: one.since.map { "Asked \($0.day)" } ?? "Asks to connect").style(Theme.second).foregroundStyle(Theme.soft)
+              HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                  Text(verbatim: one.title).style(Theme.body, bold: true).foregroundStyle(Theme.ink)
+                  Text(verbatim: one.since.map { "Asked \($0.day)" } ?? "Asks to connect").style(Theme.second).foregroundStyle(Theme.soft)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
+                if let name = one.name { Button("Report") { show(.report(name)) }.buttonStyle(.panel(.text, style: Theme.second)).accessibilityHint(Text(verbatim: one.title)) }
               }
-              .accessibilityElement(children: .combine)
               HStack(spacing: 8) {
                 button("Accept", .accept, one, people, look: .main)
                 button("Decline", .decline, one, people)
@@ -228,7 +232,12 @@ struct PersonSheet: View {
       if let problem = people.problem { Problem(problem) }
       VStack(alignment: .leading, spacing: 10) {
         Button("End connection") { asks = .end }.buttonStyle(.panel(.danger, isWide: true))
-        if one.name != nil { Button("Block") { asks = .block }.buttonStyle(.panel(.danger, isWide: true)) }
+        if let name = one.name {
+          Both {
+            Button("Report") { show(.report(name)) }.buttonStyle(.panel(isWide: true))
+            Button("Block") { asks = .block }.buttonStyle(.panel(.danger, isWide: true))
+          }
+        }
       }
       .disabled(isBusy)
       .padding(.top, 8)
@@ -237,7 +246,7 @@ struct PersonSheet: View {
       Button(deed == .block ? "Block" : "End connection", role: .destructive) { Task { if await people.does(deed, one) { show(nil) } } }
       Button("Cancel", role: .cancel) {}
     } message: { deed in
-      Text(deed == .block ? "That ends what you two share now, and they can’t ask you again. They aren’t told." : "Neither of you can share with the other any more, and what you two share now ends.")
+      Text(verbatim: deed == .block ? People.blocking : "Neither of you can share with the other any more, and what you two share now ends.")
     }
   }
 }

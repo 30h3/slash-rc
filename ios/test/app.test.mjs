@@ -52,8 +52,8 @@ test("nothing is logged, copied or kept outside the Keychain", () => {
   for (const [file, code] of [...APP, ...KIT]) {
     assert.doesNotMatch(bare(code), /\b(print|debugPrint|dump|NSLog|os_log|Logger)\(/, `${file} writes to a log`);
     // But for the key that goes with the app, and without which the Keychain's entries are of no use: KeyStore.swift. And the message box asks whether
-    // a picture is copied, without looking at it: Pasting.swift. Files that somebody opens have to lie somewhere: Tray.swift.
-    if (file !== "Model/Tray.swift") assert.doesNotMatch(bare(code).replace(/UIPasteboard\.general\.hasImages|FileManager\.default\.fileExists\(|\.write\(to: file, options: \[\.atomic, \.completeFileProtection\]\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|FileHandle\(|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
+    // a picture is copied, without looking at it: Pasting.swift. Whoever reports somebody can copy our address: Reporting.swift. Files that somebody opens have to lie somewhere: Tray.swift.
+    if (file !== "Model/Tray.swift") assert.doesNotMatch(bare(code).replace(/UIPasteboard\.general\.hasImages|UIPasteboard\.general\.string = Report\.address|FileManager\.default\.fileExists\(|\.write\(to: file, options: \[\.atomic, \.completeFileProtection\]\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|FileHandle\(|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
   }
   // They lie where iOS clears up by itself, locked with the phone, and go with the conversation.
   const tray = bare(read("ios/Kit/Sources/SlashRCKit/Model/Tray.swift").toString());
