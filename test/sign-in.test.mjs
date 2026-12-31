@@ -127,12 +127,12 @@ test("out of its account, a computer has no guests any more. While the account's
     const it = start(t), { cloud } = it, removed = [], line = () => { return { used: false, shut: false, get closed() { this.used = true; return Promise.resolve(); }, close() { this.shut = true; } }; };
     cloud.core.guests = { spent: () => true, who: () => [], remove: (id, why) => { removed.push(why); cloud.guests.revoke(id); } };
     cloud.account.take({ pass: PASS, at: 1.8e9, until: 1.8e9 + 3e5, asked: cloud.account.kept.key });
-    cloud.guests.add({ person: "b".repeat(22), user: "bob", key: "k".repeat(43), route: "bobs-route" });
-    assert.equal(cloud.takesGuests(), true);
+    const bobs = cloud.guests.add({ person: "b".repeat(22), user: "bob", key: "k".repeat(43), route: "bobs-route" });
+    assert.deepEqual([cloud.takesGuest(bobs), cloud.takesGuest(null)], [true, false]);
     cloud.isOut("later");
     assert.equal(cloud.guests.all.length, 1, "no other answer counts for that");
     cloud.isOut(code);
-    assert.deepEqual([cloud.guests.all.length, removed.length, cloud.takesGuests()], [stay, 1 - stay, false], code);
+    assert.deepEqual([cloud.guests.all.length, removed.length, cloud.takesGuest(bobs)], [stay, 1 - stay, false], code);
     const l = line();
     await cloud.serve(l, { as: "phone", key: "bobs-route" });
     assert.deepEqual([l.shut, l.used], [true, false]);

@@ -840,8 +840,17 @@ test("the phones that manage hear who was let in, whoever did it, also when they
   for (const who of ["laptop", "older", "page"]) c.open(who);
   assert.deepEqual([first("laptop"), first("older"), first("page")], [[bob, zoe], [bob], undefined]);
   assert.doesNotMatch(JSON.stringify(c.heard("laptop", "hello")[0].letin), /g1/);
+  // slash-rc can start again before one of them was there.
+  const file = path.join(tempDir(), "let-in.json"), make = () => new Core({ config: core.config, devices: core.devices, letIn: file }), names = (x) => x.lately().map(({ kind, name }) => [kind, name]);
+  const one = make();
+  one.entered("guest", { id: "g1", user: "bob" });
+  one.entered("phone", { id: "p1", name: "Zoe's phone" });
+  assert.deepEqual([names(make()), fs.statSync(file).mode & 0o777], [[bob, ["phone", "Zoe's phone"]], 0o600]);
+  fs.writeFileSync(file, '[{"kind":"guest"},7,null');
+  assert.deepEqual(names(make()), []);
+  one.entered("guest", { id: "g2", user: "cyd" });
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 25 * 3600e3 });
-  assert.deepEqual(core.lately(), []);
+  assert.deepEqual([core.lately(), make().lately()], [[], []]);
 });
 
 test("a session that a phone has cleared goes on in the chat apps as well, but not in one that a phone removed since had opened", async (t) => {

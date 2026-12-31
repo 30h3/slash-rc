@@ -15,6 +15,9 @@ export const CLOSE = { DONE: 1000, RESTART: 1001, BUSY: 1013, BAD: 4400, WHO: 44
 const FRAME = 65535; // the longest message of any kind
 const TALK = 4096; // the longest one meant for the relay itself
 const EACH = 64; // bytes every frame counts for on top of its own, so that a flood of tiny ones isn't free
+// Calls that a computer gets, a second and at once. Each key that may reach it has an equal share of OWN that nobody else can use up, and all of them have the
+// rest. Together that has to stay below what slash-rc on a computer takes from a relay (CALLS in lib/cloud/host.mjs: 20, then one a second), also of older versions.
+const OWN = [0.6, 12], REST = [0.3, 6];
 const LIGHT = [1024, 16 * 1024]; // a second, and at once: whoever sends less than this never waits for the shared budget
 const ID = /^[A-Za-z0-9_-]{22}$/, KEY = /^[A-Za-z0-9_-]{43}$/, SIG = /^[A-Za-z0-9_-]{86}$/;
 const PHONES = new Set(["phone", "pair"]), COMPUTERS = new Set(["host", "link"]);
@@ -181,7 +184,7 @@ export class Relay {
       ({ invite: ticket, until } = a);
     }
     this.metrics.add("computers_total", 1, `how="${had ? "back" : "new"}"`);
-    const r = { id: room, host: c, ticket, until, network, conns: new Set([c]), known: had?.known || new Set(), phones: new Set(), pair: null, calls: new Map(), budget: new Bucket(this.L.ROOM_BYTES_PER_SEC, this.L.ROOM_BURST_BYTES), talk: new Bucket(5, 30), knocks: new Bucket(1, 20) };
+    const r = { id: room, host: c, ticket, until, network, conns: new Set([c]), known: had?.known || new Set(), phones: new Set(), pair: null, calls: new Map(), budget: new Bucket(this.L.ROOM_BYTES_PER_SEC, this.L.ROOM_BURST_BYTES), talk: new Bucket(5, 30), own: had?.own || new Map(), rest: had?.rest || new Bucket(...REST) };
     this.rooms.set(room, r);
     c.room = r;
     this.say(c, { t: "ok", phones: this.L.PHONES_PER_ROOM });
@@ -204,6 +207,9 @@ export class Relay {
     if (r.pair && phones.some((k) => !r.phones.has(k))) this.metrics.add("paired_total");
     r.phones = new Set(phones);
     r.pair = pair ? { key: pair.key, until: now() + pair.ttl * 1000 } : null;
+    const keys = [...new Set([...phones, ...(pair ? [pair.key] : [])])], share = OWN.map((x) => x / keys.length);
+    r.own = new Map(keys.map((k) => [k, r.own.get(k) || new Bucket(...share)]));
+    for (const b of r.own.values()) b.resize(...share);
     // Whoever isn't on the list any more is cut off at once.
     for (const x of [...r.conns]) if ((x.role === "phone" && !r.phones.has(x.key)) || (x.role === "pair" && x.key !== r.pair?.key)) this.close(x, CLOSE.AWAY);
     this.say(c, { t: "ack", seq });
@@ -235,10 +241,11 @@ export class Relay {
   knock(c, { as, room }) {
     const r = this.rooms.get(room);
     if (!r || !(as === "phone" ? r.phones.has(c.key) : r.pair?.key === c.key && r.pair.until > now())) return this.close(c, CLOSE.AWAY);
-    if (r.knocks.take(1) > 0 || this.spent(r)) return this.close(c, CLOSE.LIMIT);
     const same = [...r.conns].filter((x) => x.role === as && x.key === c.key);
+    if (this.spent(r) || (as === "pair" && same.length >= 3)) return this.close(c, CLOSE.LIMIT);
+    // Whoever calls again and again is turned away, and that costs the others nothing.
+    if (!r.own.get(c.key)?.pay(1) && !r.rest.pay(1)) return this.close(c, CLOSE.LIMIT);
     if (as === "phone") for (const x of same) this.close(x, CLOSE.REPLACED);
-    else if (same.length >= 3) return this.close(c, CLOSE.LIMIT);
     Object.assign(c, { room: r, call: newId() });
     r.conns.add(c);
     r.calls.set(c.call, c);
