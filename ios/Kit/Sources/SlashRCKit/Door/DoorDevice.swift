@@ -53,7 +53,8 @@ package final class DoorDevice {
   private var outside: DoorOutside { post.outside }
   private var visits: [Visit] = []
 
-  package init(_ outside: DoorOutside, from: String, guest: DoorGuest? = nil) { (post, self.from, self.guest) = (DoorPost(outside), from.atDoor, guest) }
+  /// from: what this phone is called, which only a phone of the person's own hears. A guest's hears whose it is.
+  package init(_ outside: DoorOutside, from: String, guest: DoorGuest? = nil) { (post, self.from, self.guest) = (DoorPost(outside), guest.map { "@\($0.of)" } ?? from.atDoor, guest) }
 
   /// The app is back on the screen.
   package func wake() { post.hurry() }
