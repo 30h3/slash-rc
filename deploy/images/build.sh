@@ -3,7 +3,7 @@
 #
 #   deploy/images/build.sh relay
 #   deploy/images/build.sh site --origin https://example.invalid [--state preview|beta|off] [--app https://app.… --contact name@…]
-#   deploy/images/build.sh app  --origin https://app.example.invalid --relay-url wss://relay.example.invalid/v1 [--account https://account.example.invalid --by github]
+#   deploy/images/build.sh app  --origin https://app.example.invalid --relay-url wss://relay.example.invalid/v1 [--account https://account.example.invalid --by github [--contact name@…]]
 #   deploy/images/build.sh hub
 #
 #   --platform linux/arm64[,linux/amd64]   default linux/arm64; more than one platform needs --push or --oci
@@ -62,7 +62,7 @@ meta=dist/images/$which.json
 args=(buildx build --file "deploy/images/$which.Dockerfile" --tag "$ref" --build-arg "REVISION=$revision")
 case "$which" in
   site) args+=(--build-arg "SITE_ORIGIN=$origin" --build-arg "SITE_STATE=$state" --build-arg "SITE_APP=$site_app" --build-arg "SITE_CONTACT=$contact") ;;
-  app) args+=(--build-arg "APP_ORIGIN=$origin" --build-arg "RELAY_URL=$relay_url" --build-arg "ACCOUNT_URL=$account" --build-arg "SIGN_IN_BY=$by") ;;
+  app) args+=(--build-arg "APP_ORIGIN=$origin" --build-arg "RELAY_URL=$relay_url" --build-arg "ACCOUNT_URL=$account" --build-arg "SIGN_IN_BY=$by" --build-arg "CONTACT=$contact") ;;
 esac
 
 # Looks at one image: what to call it, how syft finds it, and trivy's arguments for it.

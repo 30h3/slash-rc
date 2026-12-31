@@ -42,7 +42,7 @@ test("only a relay over TLS, on a name of its own, will do", () => {
 
 test("signing in is only in an app that was built for an account service, which may talk to that one as well, and says so", () => {
   const without = buildApp(AT), app = buildApp(SIGNS), names = ({ files, release }) => [...files.keys()].map((f) => f.replace(`/r/${release}/`, "")).sort(), file = ({ files, release }, name) => files.get(`/r/${release}/${name}`);
-  assert.deepEqual(names(app).filter((f) => !names(without).includes(f)), ["account.js", "cpace.js", "door.js", "guest.js", "leaf.js", "names.js", "people.js"]);
+  assert.deepEqual(names(app).filter((f) => !names(without).includes(f)), ["account.js", "cpace.js", "door.js", "guest.js", "leaf.js", "names.js", "people.js", "report.js"]);
   assert.deepEqual(names(without).filter((f) => !names(app).includes(f)), []);
   assert.equal(file(without, "signin.js"), "// Written by tools/build-app.mjs.\nexport const SignIn = null;\n");
   assert.equal(file(app, "signin.js"), fs.readFileSync(path.join(ROOT, "web", "signin.js"), "utf8"));
@@ -137,4 +137,15 @@ test("the computer serves every file the home-network app loads, and its worker 
   assert.ok(seen.size > 10);
   for (const url of kept) assert.ok(served.has(url), url);
   assert.ok(![...seen].some((f) => /cloud|noise|channel|relay|signin|account|door/.test(f)), "and none of the Cloud's");
+});
+
+test("somebody is reported to whoever runs the service, and to nobody if they gave no address", () => {
+  const config = ({ files, release }) => files.get(`/r/${release}/config.js`), about = (a) => JSON.parse(a.files.get("/release.json")).contact;
+  const without = buildApp(SIGNS), app = buildApp({ ...SIGNS, contact: "help@example.invalid" });
+  assert.ok(config(without).includes('CONTACT = ""') && config(app).includes('CONTACT = "help@example.invalid"'));
+  assert.deepEqual([about(without), about(app)], [undefined, "help@example.invalid"]);
+  for (const text of [...without.files.values(), ...app.files.values()]) assert.doesNotMatch(String(text), /hello@slash-rc/, "ours is in no app that somebody builds");
+  assert.deepEqual(app.serve, without.serve, "a link to a mail needs nothing of the policy");
+  assert.throws(() => buildApp({ ...AT, contact: "help@example.invalid" }), /needs --account/);
+  for (const contact of ["help", "help@example", "help@example.invalid?bcc=x@example.org", "a b@example.org"]) assert.throws(() => buildApp({ ...SIGNS, contact }), /--contact has to look like/, contact);
 });

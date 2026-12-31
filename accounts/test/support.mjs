@@ -12,7 +12,7 @@ import { Opener } from "../../web/door.js";
 import accounts, { handle } from "../src/accounts.mjs";
 
 export const DAY = 86400, START = Date.UTC(2026, 10, 17, 9, 30) / 1000; // November 17, 2026, in the morning
-export const ORIGIN = "https://account.example.invalid", SITE = "https://example.invalid", APP = "ai.slash-rc.app://in", WEB_APP = "https://app.example.invalid/";
+export const ORIGIN = "https://account.example.invalid", SITE = "https://example.invalid", CONTACT = "help@example.invalid", APP = "ai.slash-rc.app://in", WEB_APP = "https://app.example.invalid/";
 export const random = () => crypto.randomBytes(32).toString("base64url");
 
 // What the service says to whoever runs it (providers.mjs), kept here instead of in the tests' output.
@@ -197,7 +197,7 @@ export const RELAY_KEY = /^For the relay, in INVITE_PUBLIC_KEY: ([A-Za-z0-9_-]{4
 export function service(more = {}) {
   const s = {
     time: new Time(START * 1000), db: new D1(), from: "192.0.2.10", said: [], patience: 5000, logo: true, // logo: whether Apple's is among the files
-    env: { SIGN: SIGN.stdout.trim(), SEAL, TICKET, GITHUB, ORIGIN, SITE, APPS: { ios: APP, web: WEB_APP }, ...more },
+    env: { SIGN: SIGN.stdout.trim(), SEAL, TICKET, GITHUB, ORIGIN, SITE, CONTACT, APPS: { ios: APP, web: WEB_APP }, ...more },
     get now() { return Math.floor(this.time.now / 1000); },
     set now(sec) { this.time.now = sec * 1000; },
   };

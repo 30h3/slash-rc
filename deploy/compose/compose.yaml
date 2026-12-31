@@ -25,13 +25,13 @@ services:
     networks: [outside, to-app, to-relay]
 
   # Built here, because the relay's address is part of the app and of its security policy. With an account service of your own its address is as well: ACCOUNT_URL
-  # and SIGN_IN_BY in .env.
+  # and SIGN_IN_BY in .env, and CONTACT, where you want to hear about somebody whom a person reports.
   app:
     <<: *common
     build:
       context: ../..
       dockerfile: deploy/images/app.Dockerfile
-      args: { APP_ORIGIN: "https://${APP_HOST}", RELAY_URL: "wss://${RELAY_HOST}/v1", ACCOUNT_URL: "${ACCOUNT_URL:-}", SIGN_IN_BY: "${SIGN_IN_BY:-}" }
+      args: { APP_ORIGIN: "https://${APP_HOST}", RELAY_URL: "wss://${RELAY_HOST}/v1", ACCOUNT_URL: "${ACCOUNT_URL:-}", SIGN_IN_BY: "${SIGN_IN_BY:-}", CONTACT: "${CONTACT:-}" }
     tmpfs: [/tmp]
     networks: [to-app]
 

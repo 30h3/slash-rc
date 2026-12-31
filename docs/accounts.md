@@ -298,6 +298,7 @@ what follows, `wrangler` stands for `npm exec --prefix ../site/cloudflare -- wra
 1. **At GitHub**, as an organization or as yourself: *Settings*, *Developer settings*, *OAuth apps*, *New OAuth app*. The callback address is
    `https://account.example.org/in/github/back`, exactly. *Enable Device Flow* stays off. Then *Generate a new client secret*, and copy it.
 2. **Your addresses** go into `wrangler.jsonc`: the route, `ORIGIN` and `SITE`. `SITE` has to have `/terms` and `/privacy`: the pages link to them.
+   `CONTACT` is where you want to hear about somebody whom a person reports. Put your own address there, or `""`: then the page has no "Report".
 3. **The database.** `wrangler login`, then `wrangler d1 create slash-rc-accounts`. The id that it prints goes into `wrangler.jsonc`, in place of
    the zeros. Then `wrangler d1 migrations apply slash-rc-accounts --remote`.
 4. **The four secrets.** Each goes straight to Cloudflare from where it is made or typed, and is shown to nobody. That works only in a terminal of

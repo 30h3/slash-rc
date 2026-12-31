@@ -502,6 +502,10 @@ test("on the page: a name, a request, a yes, an end and a block, all without a s
   await b.press("/name", { handle: "bob" });
   assert.match((await a.press("/people/ask", { name: "Bob" })).text, /You asked<\/h3>.*@bob/s);
   assert.match((await b.open("/account")).text, /They ask to connect<\/h3>.*@ada.*Accept/s);
+  const [, mail] = /<a class="btn" href="(mailto:[^"]+)" aria-label="Report @ada">Report<\/a>/.exec((await b.open("/account")).text), link = new URL(mail.replaceAll("&amp;", "&"));
+  assert.deepEqual([link.pathname, link.searchParams.get("subject"), link.searchParams.get("body").split("\r\n").slice(0, 2)], ["help@example.invalid", "Report: @ada", ["I want to report @ada.", "My user name: @bob"]]);
+  s.env.CONTACT = ""; // whoever runs a service of their own and gives no address
+  assert.doesNotMatch((await b.open("/account")).text, /mailto|Report/);
   assert.match((await b.press("/people/accept", { name: "ada" })).text, /Connected<\/h3>.*@ada/s);
   assert.match((await b.press("/people/block", { name: "ada" })).text, /Blocked<\/h3>.*@ada/s);
   assert.doesNotMatch((await a.open("/account")).text, /@bob/);

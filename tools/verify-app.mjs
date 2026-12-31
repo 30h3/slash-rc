@@ -38,7 +38,7 @@ export async function verifyApp(address, { get = fetch } = {}) {
   const said = await load("/release.json");
   let about;
   try { about = JSON.parse(said.body); } catch { throw new Error(`${origin}/release.json isn't there: this isn't a slash-rc app, or an old one`); }
-  const mine = buildApp({ relay: about.relay, account: about.account, by: about.by, origin });
+  const mine = buildApp({ relay: about.relay, account: about.account, by: about.by, contact: about.contact, origin });
   // `kept`: what a browser may hold on to although the app says that it mustn't. That comes from whoever stands in front, and doesn't change the app.
   const wrong = [], kept = [], lasts = (res) => !/no-store|no-cache|max-age=0/.test(res.headers.get("cache-control") || "");
   const gap = `${mine.serve.immutable}${mine.release}/there-is-no-such-file.js`, missing = (await load(gap)).res;
@@ -64,7 +64,7 @@ export async function saveApp(address, dir, { get = fetch } = {}) {
   if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(`${dir} isn't empty: choose another folder`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const load = async (route) => { const res = await get(origin + route, { redirect: "manual", cache: "no-store", signal: patience() }); return { res, body: await bodyOf(res) }; };
-  const names = ({ relay, account, by }) => { try { return [...buildApp({ relay, account, by, origin }).files.keys()].filter((f) => f !== "/index.html"); } catch { return null; } };
+  const names = ({ relay, account, by, contact }) => { try { return [...buildApp({ relay, account, by, contact, origin }).files.keys()].filter((f) => f !== "/index.html"); } catch { return null; } };
   const answers = {}, odd = new Set(), todo = ["/", "/release.json"];
   for (const route of todo) { // grows while it runs
     const n = Object.keys(answers).length;

@@ -7,6 +7,7 @@
 //
 // With --account https://account.example.org --by github somebody can sign in on the phone as well (web/signin.js), at that account service. --by: the ways that it
 // offers, github or apple, or both with a comma between them, in the order of the buttons. Without the two there is nothing of it in the app.
+// --contact name@example.org: where whoever runs that service wants to hear about somebody whom a person reports (web/report.js). Without it the app has no "Report".
 //
 // Everything a release is made of sits in a folder named after its contents. How the files have to be served (above all the
 // policy that lets the app talk to that relay, to that account service and to nothing else) is in _serve.json, for tools/static.mjs.
@@ -35,14 +36,16 @@ export function appOrigin(text) {
   return (url.protocol === "https:" || (url.protocol === "http:" && here)) && url.origin === String(text).replace(/\/$/, "") ? url.origin : null;
 }
 
-// Where somebody signs in, and how: { account, by }, or none of it.
-function signsIn(account, by) {
+// Where somebody signs in, and how, and where they can report somebody: { account, by, contact }, or none of it.
+function signsIn(account, by, contact = "") {
   const ways = [by || []].flat().join().split(",").filter(Boolean);
-  if (!account && !ways.length) return { account: "", by: [] };
+  if (contact && !account) throw new Error("--contact is where people report somebody, whom they know only by an account service: it needs --account");
+  if (contact && !/^[a-z0-9._-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(contact)) throw new Error("--contact has to look like name@example.org");
+  if (!account && !ways.length) return { account: "", by: [], contact };
   const at = appOrigin(account || "");
   if (!at) throw new Error("--account has to look like https://account.example.org");
   if (!ways.length || new Set(ways).size < ways.length || ways.some((way) => !WAYS.includes(way))) throw new Error(`--by says how somebody can sign in there: ${WAYS.join(" or ")}, or both with a comma between them`);
-  return { account: at, by: ways };
+  return { account: at, by: ways, contact };
 }
 
 const policy = (rules) => Object.entries(rules).map(([k, v]) => `${k} ${v}`).join("; ");
@@ -86,10 +89,10 @@ function swap(text, from, to) {
   return text.replace(from, () => to);
 }
 
-function make({ relay, account, by, release }) {
+function make({ relay, account, by, contact, release }) {
   const base = `/r/${release}`, files = new Map(), says = (...lines) => `// Written by tools/build-app.mjs.\n${lines.map((line) => `export const ${line};\n`).join("")}`;
   const js = modules({
-    "config.js": says(`RELAY = ${JSON.stringify(relay)}`, `RELEASE = ${JSON.stringify(release)}`, ...(account ? [`ACCOUNT = ${JSON.stringify(account)}`, `BY = ${JSON.stringify(by)}`] : [])),
+    "config.js": says(`RELAY = ${JSON.stringify(relay)}`, `RELEASE = ${JSON.stringify(release)}`, ...(account ? [`ACCOUNT = ${JSON.stringify(account)}`, `BY = ${JSON.stringify(by)}`, `CONTACT = ${JSON.stringify(contact)}`] : [])),
     ...(!account && { "signin.js": says("SignIn = null") }),
   });
   for (const [name, text] of js) files.set(`${base}/${name}`, text);
@@ -119,8 +122,8 @@ function make({ relay, account, by, release }) {
 }
 
 // URL path -> contents, with release.json last: what this release is, for anyone who wants to check it.
-export function buildApp({ relay, origin, account, by }) {
-  const at = relayUrl(relay), from = appOrigin(origin), sign = signsIn(account, by);
+export function buildApp({ relay, origin, account, by, contact }) {
+  const at = relayUrl(relay), from = appOrigin(origin), sign = signsIn(account, by, contact);
   if (!at) throw new Error("--relay has to look like wss://relay.example.org/v1");
   if (!from) throw new Error("--origin has to look like https://app.example.org");
   const hosts = [from, at.href, ...(sign.account ? [sign.account] : [])].map((url) => new URL(url).host);
@@ -129,7 +132,7 @@ export function buildApp({ relay, origin, account, by }) {
   const blank = make({ relay: at.href, ...sign, release: "0".repeat(16) });
   const release = sha256([...blank].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, data]) => `${f}\0${sha256(data)}\n`).join("")).slice(0, 16);
   const files = make({ relay: at.href, ...sign, release });
-  const about = { version: VERSION, release, relay: at.href, origin: from, ...(sign.account && sign), files: Object.fromEntries([...files].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, data]) => [f, sha256(data)])) };
+  const about = { version: VERSION, release, relay: at.href, origin: from, ...(sign.account && { account: sign.account, by: sign.by }), ...(sign.contact && { contact: sign.contact }), files: Object.fromEntries([...files].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, data]) => [f, sha256(data)])) };
   files.set("/release.json", `${JSON.stringify(about, null, 2)}\n`);
   return { release, version: VERSION, files, serve: serveRules(at.href, sign.account) };
 }
@@ -152,7 +155,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : "");
   try {
     const out = path.resolve(opt("--out") || "dist/app");
-    const r = writeApp(out, { relay: opt("--relay"), origin: opt("--origin"), account: opt("--account"), by: opt("--by") });
+    const r = writeApp(out, { relay: opt("--relay"), origin: opt("--origin"), account: opt("--account"), by: opt("--by"), contact: opt("--contact") });
     console.log(`Release ${r.release} (slash-rc ${r.version}): ${r.files} files in ${out}`);
   } catch (e) {
     console.error(`build-app: ${e.message}`);

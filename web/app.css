@@ -333,6 +333,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 /* People: rows with keys at the end, and the fields for a name. */
 .places .acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .places .acts .btn { min-width: 0; }
+.places .acts .btn.text { min-width: var(--hit); padding-inline: 0; } /* where it is a line of its own, it begins with the others */
 #v-people .group { margin: 0 calc(-1 * var(--side)); border-top: 1px solid var(--rule); }
 #v-people .leaf > .why { padding-bottom: var(--s2); }
 #v-people .leaf .btn { margin-top: 0; }
@@ -697,6 +698,8 @@ dialog.sheet::backdrop { background: var(--dim); }
 .sheet-part > :is(.paste, .btn) + p { margin-top: var(--s4); }
 .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .row-end { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row-end > :nth-child(3) { grid-column: 1 / -1; }
+.sheet .address { font-size: var(--t3); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 
 /* On the whole screen: pictures, a film, the words of a file. */
 dialog.large { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--quiet); color: var(--ink); overflow: hidden; }
