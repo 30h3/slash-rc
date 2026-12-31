@@ -69,7 +69,7 @@ test("a request is shown to a guest without anything to answer it with, and noth
   const sees = await bob.sees((x) => x.watched.length === 1 && x, "that something waits");
   assert.deepEqual([sees.watched, sees.cards, sees.hint, sees.sends, sees.stops, sees.takesPictures], [["permission"], [], "Suggest something to ada", "Suggest", false, false]);
   assert.doesNotMatch(JSON.stringify(bob.news), /npm run secret/);
-  assert.deepEqual((await bob.do("own and shared")).shared.map((x) => [x.state, x.waits]), [["waiting", "permission"]]);
+  assert.deepEqual((await bob.do("own and shared")).shared.map((x) => [x.state, x.waits]), [["waiting", null]]);
   await w.share("atlas");
   await toast(bob, /@ada shares a session with you/);
   await ada.choose(card, "deny");
