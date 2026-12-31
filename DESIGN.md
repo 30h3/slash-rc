@@ -208,7 +208,7 @@ button: **Share**, **Stop**, or **Let in** if their phone hasn't been here yet. 
 "Claude Code session" to them, which the sheet says, and offers to give it one. Somebody new is added by the whole user name, because nobody can be searched for.
 
 **A suggestion** is a card like a request, below it and never in its place: while a request is open, one quiet line says that somebody has suggested something. Its edge is ink, for it needs no answer.
-Whose it is, then the text exactly as it is, then "From bob" or "From me" with what the tool is told, then **Dismiss** and **Send**. A command is asked about as one, "Run this in the session?", has
+Whose it is, then the text exactly as it is, then "From bob" or "From me", the chosen one light with a check mark, with what the tool is told, then **Dismiss** and **Send**. A command is asked about as one, "Run this in the session?", has
 no such choice, and says that it runs as yours. Only a name alone is one. In the conversation a bubble with an ink edge and no ground is what somebody else wrote.
 
 **Commands** stand above the box as soon as it begins with a slash: the name in bold, what it does in soft ink. The arrow keys go to them, Escape closes them. They run by their name alone; with more

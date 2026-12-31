@@ -339,6 +339,12 @@ test("user names and people: a first name is picked, somebody is asked, taken ba
   if (await a.locator("#v-people").isHidden()) await a.click('#v-signin button:text-is("People")');
   await a.click('#v-people button:has-text("Accept")');
   await hears(a, "#v-people", /Connected @bob Since .* @cyd Since/);
+  const [field, key] = await a.evaluate(() => [document.getElementById("add-person"), document.querySelector("#adds-h ~ form button, #v-people .paste button")].map((n) => { const r = n.getBoundingClientRect(); return [r.top, r.bottom]; }));
+  assert.ok(Math.abs(field[0] - key[0]) < 1 && Math.abs(field[1] - key[1]) < 1, "the field and its key are one line");
+  await a.click('#v-people button:has-text("@cyd")');
+  await a.click('#person button:has-text("End connection")');
+  await hears(a, "#confirm", /End the connection with @cyd\? Neither of you can share/);
+  await a.click('#confirm button:has-text("Cancel")');
   await a.click('#v-people button:has-text("@cyd")');
   await a.click('#person button:has-text("Block")');
   await hears(a, "#confirm", /Block @cyd\? That ends what you two share now/);

@@ -208,11 +208,11 @@ export class People {
     this.one.body.replaceChildren(this.one.body.firstChild,
       el("section", {}, el("h3", {}, "Share your sessions"), quiet(`Let their phone in once, by its number. ${x.name} sees nothing until you share a session.`), button(`Let ${brief(x.name, NAME)} in`, close(() => this.go(`in/${x.name}`)))),
       el("section", { class: "sheet-part" }, el("h3", {}, "Watch theirs"), quiet(`This phone shows a number, and ${x.name} types it on their side.`), button("Show a number", close(() => this.waits(x.name, this.handle)))),
-      el("div", { class: "row-end sheet-part" }, button("End it", close(() => this.ends(x)), "danger"), button("Block", close(() => this.blocks(x)), "danger")));
+      el("div", { class: "row-end sheet-part" }, button("End connection", close(() => this.ends(x)), "danger"), button("Block", close(() => this.blocks(x)), "danger")));
     this.one.open();
   }
   async ends({ name }) {
-    if (await confirmIt(`End it with @${name}?`, "Neither of you can share with the other any more, and what you two share now ends.", "End it")) this.does("end", name, { name });
+    if (await confirmIt(`End the connection with @${name}?`, "Neither of you can share with the other any more, and what you two share now ends.", "End connection")) this.does("end", name, { name });
   }
   async blocks({ name }) {
     if (await confirmIt(`Block @${name}?`, "That ends what you two share now, and they can't ask you again. They aren't told.", "Block")) this.does("block", name, { name });

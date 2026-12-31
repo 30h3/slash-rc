@@ -4,7 +4,7 @@
 // shown as it is: no links, no Markdown, and a sign for each character that can't be seen.
 import { exact } from "./ask.js";
 import { randomId } from "./encode.js";
-import { announce, brief, day, el, fill, listed, reason, set, sheet, time, toast } from "./ui.js";
+import { announce, brief, day, el, fill, icon, listed, reason, set, sheet, time, toast } from "./ui.js";
 
 const ARM_MS = 500; // a card that has just appeared takes no taps that were meant for what was there before
 const LONGEST = 2000; // characters of a suggestion
@@ -191,7 +191,7 @@ export class Suggested {
 
   card({ c }, x, many) {
     const order = this.app.command(this.app.at(), x.text), as = order ? "me" : this.as.get(x.id) || "them", { busy } = this, off = busy === x.id || !c.link.live;
-    const text = exact(x.marked || x.text), choice = (value, words) => el("label", {}, el("input", { type: "radio", name: "suggested-as", value, checked: as === value, "data-on": value, onclick: () => { this.as.set(x.id, value); this.draw(); } }), el("span", {}, words));
+    const text = exact(x.marked || x.text), choice = (value, words) => el("label", {}, el("input", { type: "radio", name: "suggested-as", value, checked: as === value, "data-on": value, onclick: () => { this.as.set(x.id, value); this.draw(); } }), el("span", {}, icon("check"), words));
     const button = (what, words, kind = "") => el("button", { class: `btn ${kind}`.trim(), type: "button", "data-on": what, "aria-disabled": off || (what === "send" && order?.asking) ? "true" : null, "aria-busy": busy === x.id && this.doing === what ? "true" : null, onclick: () => this.tap(x, what, as) }, words);
     return el("section", { class: "idea", "aria-labelledby": "idea-h" },
       el("h2", { id: "idea-h", tabindex: "-1" }, order ? "Run this in the session?" : "Send this to the session?"),
