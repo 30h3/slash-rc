@@ -7,9 +7,10 @@
 // A browser has one push subscription for each registration of a worker, and one is good for one computer's key. So this file is registered once more for
 // each further computer, for addresses that nobody opens: /c/<its room>/. There it only shows notifications and opens them, and leaves the app's files alone.
 const VERSION = "dev"; // the hosted build puts the release here, with the files' hashed names
-const SHELL = ["/", "/app.js", "/computer.js", "/connections.js", "/list.js", "/look.css", "/app.css", "/fonts/panel-reference-regular.woff2", "/fonts/panel-reference-bold.woff2", "/ui.js", "/ask.js", "/pictures.js", "/shown.js", "/large.js", "/plain.js", "/words.js", "/thread.js", "/sync.js", "/link.js", "/link-base.js", "/notify.js", "/markdown.js", "/seal.js", "/encode.js", "/vendor/marked.js", "/vendor/noble-ciphers/chacha.js", "/vendor/noble-ciphers/_arx.js", "/vendor/noble-ciphers/_poly1305.js", "/vendor/noble-ciphers/utils.js", "/manifest.webmanifest", "/icon-192.png", "/badge.png", "/mark.png"];
+const SHELL = ["/", "/app.js", "/computer.js", "/connections.js", "/share.js", "/steer.js", "/list.js", "/look.css", "/app.css", "/fonts/panel-reference-regular.woff2", "/fonts/panel-reference-bold.woff2", "/ui.js", "/ask.js", "/pictures.js", "/shown.js", "/large.js", "/plain.js", "/words.js", "/thread.js", "/sync.js", "/link.js", "/link-base.js", "/notify.js", "/markdown.js", "/seal.js", "/encode.js", "/vendor/marked.js", "/vendor/noble-ciphers/chacha.js", "/vendor/noble-ciphers/_arx.js", "/vendor/noble-ciphers/_poly1305.js", "/vendor/noble-ciphers/utils.js", "/manifest.webmanifest", "/icon-192.png", "/badge.png", "/mark.png"];
 const CACHE = `slash-rc-${VERSION}`;
 const ROOM = /^\/c\/([A-Za-z0-9_-]{22})\/$/.exec(new URL(self.registration.scope).pathname)?.[1] || "";
+const GUEST = location.search === "?guest"; // that computer is somebody else's, and this phone only watches there
 const NEXT = ROOM ? `next/${ROOM}` : "next"; // what waits longest there, see route in app.js
 
 self.addEventListener("install", (e) => {
@@ -33,9 +34,9 @@ self.addEventListener("fetch", (e) => {
   }).catch(() => caches.match(path, { cacheName: CACHE }).then((hit) => hit || Response.error())));
 });
 
-// The words are fixed here, whatever the push carries. A newer one takes the place of the one before from the same computer.
+// The words are fixed here, whatever the push carries: a computer sends none, so one's own phone can't tell a request from what somebody has suggested. A newer one takes the place of the one before from the same computer.
 self.addEventListener("push", (e) => {
-  e.waitUntil(self.registration.showNotification("slash-rc", { body: "A session needs your attention.", icon: "/icon-192.png", badge: "/badge.png", tag: ROOM ? `slash-rc-${ROOM}` : "slash-rc", renotify: true }));
+  e.waitUntil(self.registration.showNotification("slash-rc", { body: GUEST ? "Someone shared a session with you." : "A session needs your attention.", icon: "/icon-192.png", badge: "/badge.png", tag: ROOM ? `slash-rc-${ROOM}` : "slash-rc", renotify: true }));
 });
 // Opens the app at what has waited longest. It reconnects and catches up before anything can be answered, and finds out by itself what
 // that is: the notification doesn't know.

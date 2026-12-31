@@ -57,6 +57,11 @@ export class Account {
     return this.saved && { name: this.saved.name, by: this.saved.by };
   }
 
+  // The user name, or "" if they have none, or this browser hasn't heard of one.
+  get handle() {
+    return this.saved?.handle || "";
+  }
+
   read(key) {
     try {
       const d = JSON.parse(this.storage?.getItem(key) || "null");
@@ -95,8 +100,8 @@ export class Account {
     const why = half?.why || "", no = (as, words) => new LinkError(words, { code: as, data: { why } });
     if (word) throw no(word, (Object.hasOwn(BACK, word) ? BACK[word] : BACK.ours)(NAMES[half?.by] || "the sign-in page"));
     if (!half || half.at + HALF_MS < this.clock()) throw no("late", BACK.late());
-    const { token, name, by, computers } = await this.send("signin", { code, verifier: half.verifier, ...(this.saved && { signin: this.saved.token }) }).catch((e) => { throw Object.assign(e, { data: { ...e.data, why } }); });
-    this.saved = { token, name, by };
+    const { token, name, by, computers, handle } = await this.send("signin", { code, verifier: half.verifier, ...(this.saved && { signin: this.saved.token }) }).catch((e) => { throw Object.assign(e, { data: { ...e.data, why } }); });
+    this.saved = { token, name, by, ...(handle && { handle }) };
     if (!this.keep(KEY, this.saved)) throw no("storage", WHY.storage);
     this.keep(HALF, null);
     return { name, by, computers, why };
@@ -105,8 +110,14 @@ export class Account {
   // { name, by, until, computers }. until: the last day that the account may use Cloud, or null.
   async me() {
     const token = this.saved?.token, me = await this.ask("me");
-    if (token === this.saved?.token && token === this.read(KEY)?.token) this.keep(KEY, this.saved = { ...this.saved, name: me.name, by: me.by }); // it may have come after signing out, or for an earlier sign-in
+    this.renamed(token, me);
     return me;
+  }
+
+  // What the account is called now. token: the sign-in with which that was asked. It may have come after signing out, or for an earlier one.
+  renamed(token, { name, by, handle }) {
+    if (token !== this.saved?.token || token !== this.read(KEY)?.token) return;
+    this.keep(KEY, this.saved = { ...this.saved, ...(name && { name }), ...(by && { by }), handle: handle || undefined });
   }
 
   // Here it is signed out in any case. If the service couldn't be told, that is an error: its list still has this sign-in, and somebody can end it there.
@@ -128,6 +139,27 @@ export class Account {
   // same code. Can be said again. Throws "taken" if somebody was quicker, and "many" if the account is full.
   async addComputer({ secret, computer }) {
     await this.ask("claims", { hash: print(claimOf(secret)), key: computer });
+  }
+
+  // ---------- people ----------
+
+  // { handle, next, people, asks, more, asked, blocked }, as docs/accounts.md has it. next: the day from which the user name can be changed, or null if it can be now.
+  async people() {
+    const token = this.saved?.token, [all, { next }] = await Promise.all([this.ask("people"), this.me()]);
+    this.renamed(token, { handle: all.handle });
+    return { more: 0, ...all, next };
+  }
+
+  // Throws "bad", "taken" or, with `next` in its data, "soon". From then on it is the account's name, too.
+  async setHandle(handle) {
+    const token = this.saved?.token, now = await this.ask("handle", { handle });
+    this.renamed(token, { handle: now.handle, name: now.handle });
+    return now;
+  }
+
+  // what: "ask", "cancel", "accept", "decline", "end", "block" or "unblock". about: { name }, and { id } to unblock somebody.
+  person(what, about) {
+    return this.ask(`people/${what}`, about);
   }
 
   // ---------- at the door ----------

@@ -1,4 +1,6 @@
 // Small pieces of the screen everything shares.
+import { LinkError } from "./link-base.js";
+
 export const $ = (id) => document.getElementById(id);
 
 // Builds an element. Text always goes in as text.
@@ -22,6 +24,29 @@ export const set = (n, text) => { if (n.textContent !== text) n.textContent = te
 export function order(parent, want, from = 0) {
   want.forEach((n, i) => { if (parent.children[from + i] !== n) parent.insertBefore(n, parent.children[from + i] || null); });
   while (parent.children.length > from + want.length) parent.lastElementChild.remove();
+}
+
+// The lines of a list, { key, tap, … } each. One stays the same node for as long as it is there: a tap on it, or the focus, mustn't get lost when something
+// beside it changes. Returns whether the focus went with one that isn't there any more.
+export function fill(list, all, make) {
+  const had = (list.lines ??= new Map());
+  let lost = false;
+  for (const [key, li] of had) {
+    if (all.some((x) => x.key === key)) continue;
+    lost ||= li.contains(document.activeElement);
+    had.delete(key);
+  }
+  order(list, all.map((x) => {
+    if (!had.has(x.key)) {
+      const line = make(() => line.tap());
+      had.set(x.key, Object.assign(el("li", {}, line), { line }));
+    }
+    const li = had.get(x.key);
+    li.line.tap = x.tap;
+    li.line.paint(x);
+    return li;
+  }));
+  return lost;
 }
 
 // What of the page is on the screen, from top to bottom: a keyboard covers part of it, or somebody looks closer at something. Safari goes on
@@ -97,6 +122,25 @@ export function announce(text) {
   setTimeout(() => { live.textContent = text; }, 50);
 }
 
+// A sheet that isn't in the page from the beginning: { dialog, body, head(title), said(text, bad), open() }. What it holds goes into `body`, and `said` puts a line at
+// its end: a notice would lie behind it.
+export function sheet(id, ...what) {
+  const h = el("h2", { id: `${id}-h`, tabindex: "-1", autofocus: true }), close = el("button", { class: "icon-btn", type: "button", "aria-label": "Close", onclick: () => dialog.close() }, icon("cross"));
+  const line = el("p", { class: "muted", role: "status", hidden: true }), body = el("div", { class: "sheet-body" }, el("header", { class: "sheet-head" }, h, close), ...what, line), dialog = el("dialog", { class: "sheet", id, "aria-labelledby": `${id}-h` }, body);
+  document.body.append(dialog);
+  return {
+    dialog, body, head: (text) => set(h, text),
+    said(text = "", bad = false) {
+      line.hidden = !text;
+      line.className = bad ? "error" : "muted";
+      set(line, text);
+    },
+    open() {
+      if (!dialog.open) dialog.showModal();
+    },
+  };
+}
+
 // text: words, or a list of them and of elements. grave: whether it ends something.
 export async function confirmIt(title, text, ok, grave = true) {
   $("confirm-h").textContent = title;
@@ -122,6 +166,8 @@ export function day(ts) {
 export const dayAndTime = (ts) => (day(ts) === "today" ? `at ${time(ts)}` : `${day(ts)} at ${time(ts)}`);
 // Several things in a sentence: "A, B and C". Names can have commas of their own.
 export const listed = (all, last = "and") => (all.length > 1 ? `${all.slice(0, -1).join(", ")} ${last} ${all.at(-1)}` : all[0] || "");
+// What went wrong, in words.
+export const reason = (e) => (e instanceof LinkError ? e.message : "Something went wrong. Try again.");
 // A name that a person or a tool gave, where it stands between other words.
 export const brief = (name, n = 80) => (name.length > n ? `${[...name].slice(0, n - 1).join("").trimEnd()}…` : name);
 // The end of a path is what tells folders apart. Cut between two names where that leaves something to read.

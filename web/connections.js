@@ -3,8 +3,8 @@
 // The computer says what there is, and it alone decides what a phone may end (lib/core.mjs). Nothing here happens by itself: what ends or opens something asks
 // first and goes out once, and what came of it is what the computer says next. Of one that isn't connected this shows what it said last, and nothing to tap
 // that can't work.
-import { LinkError } from "./link-base.js";
-import { $, brief, confirmIt, connection, day, dayAndTime, el, icon, listed, order, remedy, set, shortPath, time, toast } from "./ui.js";
+import { $, brief, confirmIt, connection, day, dayAndTime, el, fill, icon, listed, order, reason, remedy, set, shortPath, time, toast } from "./ui.js";
+import { seesWhat } from "./share.js";
 import { canDo } from "./words.js";
 
 // The chat apps that a session can be shared with, by what follows /slash-rc. A computer names only those that are set up there.
@@ -28,6 +28,12 @@ export function reaches(ways, known) {
   if (n > 1 && n === known.sessions.length && !known.others) return n === 2 ? "Both sessions" : `All ${n} sessions`;
   const names = some.slice(0, 2).map((s) => brief(s.title, NAME)), rest = n - names.length;
   return names.length ? listed([...names, rest && `${rest} more`].filter(Boolean)) : hidden ? "No session that this phone sees" : "No session";
+}
+
+// The second line of a guest: what is shared with them, and whether they are there right now.
+export function guestLine({ sessions = [], more = 0, here }, titles = () => "") {
+  const names = sessions.map((s) => brief(titles(s.sid) || "a session", NAME)), n = names.length + more;
+  return `Guest, ${!n ? "nothing is shared with them" : `sees ${n > 2 || more ? `${n} sessions` : listed(names)}`}${here ? ", here now" : ""}`;
 }
 
 const nothing = (known) => !known.sessions.length && !known.others;
@@ -56,7 +62,6 @@ const WAY = { home: "at home", cloud: "through slash-rc Cloud" };
 const STATE = { on: "Connected", connecting: "Connecting…", off: "Off, as long as no session is open there", refused: "Its bot was turned away" };
 const several = (names) => listed([...names.slice(0, 3).map((n) => brief(n, NAME)), names.length > 3 && `${names.length - 3} more`].filter(Boolean));
 const dateTime = (ts) => `${new Date(ts).toLocaleDateString()}, ${time(ts)}`;
-const reason = (e) => (e instanceof LinkError ? e.message : "Something went wrong. Try again.");
 
 function phoneFacts(p, known) {
   const { some, hidden } = reached(p.ways, known), sessions = some.map((s) => s.title);
@@ -109,28 +114,6 @@ function waiting(b, busy) {
   for (const a of ["aria-busy", "aria-disabled"]) busy ? b.setAttribute(a, "true") : b.removeAttribute(a);
 }
 
-// The lines of a list, { key, tap, … } each. One stays the same node for as long as it is there: a tap on it, or the focus, mustn't get lost when something
-// beside it changes. Returns whether the focus went with one that isn't there any more.
-export function fill(list, all, make) {
-  const had = (list.lines ??= new Map());
-  let lost = false;
-  for (const [key, li] of had) {
-    if (all.some((x) => x.key === key)) continue;
-    lost ||= li.contains(document.activeElement);
-    had.delete(key);
-  }
-  order(list, all.map((x) => {
-    if (!had.has(x.key)) {
-      const line = make(() => line.tap());
-      had.set(x.key, Object.assign(el("li", {}, line), { line }));
-    }
-    const li = had.get(x.key);
-    li.line.tap = x.tap;
-    li.line.paint(x);
-    return li;
-  }));
-  return lost;
-}
 // Whether what had the focus is gone. Of something that isn't on the screen any more a browser takes it only a moment later, Safari last of all.
 const lost = () => document.activeElement === document.body || !document.activeElement?.getClientRects().length;
 // What had the focus may be gone from a sheet. Then its title has it, and not the page behind it.
@@ -175,7 +158,7 @@ export class Connections {
 
   // Asks what is connected there. Of an older slash-rc this phone makes do with the names of the phones, and with what it sees itself.
   async ask(c) {
-    if (!c.link.live) return;
+    if (!c.link.live || c.guest) return; // somebody else's computer tells a guest nothing of that
     if (c.asking) return void (c.asking.again = true);
     const asking = (c.asking = { again: false }), { round } = c, askedAt = performance.now();
     let known = null, failed = "";
@@ -249,6 +232,7 @@ export class Connections {
     }
     const known = this.known(c), { live } = c.link, at = this.app.called(c), conn = this.app.state(c), title = this.app.titled(c);
     g.head.paint?.({ name: title, conn });
+    if (c.guest) return this.theirs(c, g);
     const bad = this.app.trouble(c) || (live && c.failed && { text: c.failed, does: "Try again", go: () => this.ask(c) });
     g.trouble.paint(bad?.above ? null : bad);
     const says = live ? (!known ? !bad && `Asking ${at} what is connected…` : known.old ? `slash-rc on ${at} is older than this app. Update it there to see everything that is connected, and to end it from here.` : nothing(known) && `Nothing is shared ${known.all ? "" : "with this phone "}right now.`)
@@ -260,6 +244,18 @@ export class Connections {
     g.more.hidden = !known?.others;
     set(g.more, many(known?.others || 0, "One more session is shared, but not through slash-rc Cloud. This phone doesn't see it.", "% more sessions are shared, but not through slash-rc Cloud. This phone doesn't see them."));
     g.own.paint(this.could(c) ? { text: `To see and end everything that is connected to ${at}, say there that this phone is yours.`, does: this.manage(c), go: () => this.number(c) } : null);
+    return g.root;
+  }
+
+  // The same for a computer of somebody who lets this phone watch.
+  theirs(c, g) {
+    const bad = this.app.trouble(c), n = c.sessions.size;
+    g.trouble.paint(bad?.above ? null : bad);
+    g.note.hidden = !c.link.live;
+    set(g.note, `You're a guest there. ${n ? `You see ${many(n, "one session", "% sessions")} that ${n === 1 ? "is" : "are"} shared with you.` : "Nothing is shared with you right now."}`);
+    fill(g.list, [], opener);
+    g.more.hidden = true;
+    g.own.paint(null);
     return g.root;
   }
 
@@ -275,6 +271,7 @@ export class Connections {
     return [
       ...phones.map((p) => ({ key: p.me ? "me" : p.id, name: nameOf(p), says: phoneLine(p, known), tap: open(p.me ? "me" : p.id) })),
       ...known.chats.map((a) => ({ key: `chat-${a.id}`, name: a.name, says: chatLine(a, known, this.app.called(c)), tap: open(`chat-${a.id}`) })),
+      ...(known.guests || []).map((a) => ({ key: `guest-${a.id}`, name: a.user, says: guestLine(a, (sid) => c.sessions.get(sid)?.title), tap: open(`guest-${a.id}`) })),
     ];
   }
 
@@ -361,6 +358,8 @@ export class Connections {
         end: { text: "Unpair this phone", go: () => this.app.unpair(c) },
       };
     }
+    const guest = known?.guests?.find((a) => `guest-${a.id}` === key);
+    if (guest) return this.guest(c, guest, able, away);
     const app = known?.chats.find((a) => `chat-${a.id}` === key), phone = known?.phones.find((p) => p.id === key);
     if (phone) {
       return {
@@ -380,6 +379,32 @@ export class Connections {
     };
   }
 
+  // Somebody who may watch: what is shared with them, and the ways to end that.
+  guest(c, { id, user, created, lastSeen, here, sessions, more }, able, away) {
+    const at = this.app.called(c), who = brief(user, NAME);
+    return {
+      title: user, facts: [["Computer", this.app.titled(c)], ["Let in as a guest", created && dateTime(created)], ["Last here", here ? "Now" : lastSeen ? dateTime(lastSeen) : "Never"], ["Sees", !sessions.length && !more && "Nothing right now"]],
+      listed: `Shared with ${who}`,
+      sessions: sessions.map((s) => ({ key: s.sid, name: c.sessions.get(s.sid)?.title || "A session", says: seesWhat(s), does: able && "Stop", busy: c.busy.has(`${s.sid} ${id}`), tap: () => this.unshare(c, s.sid, id, who) })),
+      note: !able ? away : [more > 0 && many(more, "One more is shared that this phone doesn't see.", "% more are shared that this phone doesn't see."), "Guests can watch what you share with them, and make suggestions."].filter(Boolean).join(" "),
+      end: able && { text: `Remove ${who} from ${brief(at, NAME)}`, busy: c.busy.has(id), go: () => this.dismiss(c, id, who) },
+    };
+  }
+  unshare(c, sid, id, who) {
+    const what = brief(c.sessions.get(sid)?.title || "a session", NAME);
+    return this.does(c, `${sid} ${id}`, {
+      title: `Stop sharing ${what} with ${who}?`, ok: "Stop", request: ["POST", `/api/sessions/${sid}/guests`, { guest: id, on: false }], text: `${who} doesn't see it any more. The session goes on.`,
+      done: () => ["Stopped", `${who} can't watch ${what} any more.`], undone: `${who} can't watch it any more. They could again after a restart of slash-rc.`, failed: "Couldn't stop sharing it",
+    });
+  }
+  dismiss(c, id, who) {
+    const at = brief(this.app.called(c), NAME);
+    return this.does(c, id, {
+      title: `Remove ${who} from ${at}?`, ok: "Remove", request: ["DELETE", `/api/guests/${id}`, {}], gone: true, text: "They're out at once, on all their phones, and see nothing there any more. To come back they need a new number.",
+      done: () => ["Removed", `${who} sees nothing on ${at} any more.`], undone: `${who} is removed. They would be back after a restart of slash-rc.`, failed: `Couldn't remove ${who}`,
+    });
+  }
+
   // Draws it, or closes it if what it was about has gone.
   about() {
     const x = this.what(), { c } = this.sheet;
@@ -391,6 +416,7 @@ export class Connections {
     set($("about-h"), x.title);
     facts($("about-facts"), x.facts);
     $("about-sessions").hidden = !x.sessions?.length;
+    set($("about-sessions-h"), x.listed || "Sessions there");
     fill($("about-list"), x.sessions || [], acting);
     const parts = [x.note].flat().filter(Boolean), says = parts.map((n) => n.textContent ?? n).join(""), note = $("about-note"), b = $("about-end");
     note.hidden = !says;

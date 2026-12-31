@@ -158,3 +158,26 @@ export function atDoor(at, code, { account, from = "the other device", phone = "
   };
   return Object.hasOwn(words, code) ? words[code] : "";
 }
+
+// ---------------------------------------------------------------- models and commands
+
+const MODELS = { default: "Default", best: "Best available", opusplan: "Opus for plans, Sonnet for the rest", opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
+
+// What a model is called, by a name to choose it by ("opus", "sonnet[1m]") or by its full one: "claude-opus-5-6" is "Opus 5.6". One that nobody here knows keeps its own.
+export function modelName(id = "") {
+  const name = id.replace(/\[1m\]$/, ""), [, family, major, minor] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(name) || [], long = name !== id ? ", long memory" : "";
+  if (family && Object.hasOwn(MODELS, family)) return `${MODELS[family]} ${major}${minor ? `.${minor}` : ""}${long}`;
+  return `${Object.hasOwn(MODELS, name) ? MODELS[name] : name}${long}`;
+}
+
+// What became of an order from a phone (docs/sync.md). bad: whether it didn't happen, or nobody can tell. clears: the session has ended, and the new one isn't there yet.
+export function orderSays({ do: what, name, state, became, ran, other, error = "", clears }) {
+  const model = what === "model", cmd = `/${name}`, on = ["waits", "runs"].includes(state);
+  if (on) return { on, words: model ? `Switching to ${modelName(name)}…` : clears ? "Clearing…" : `Running ${cmd}…` };
+  if (state === "done") {
+    if (model) return { words: other ? `Another plugin changed that: ${modelName(became)} is in use now, not ${modelName(name)}.` : `${modelName(became || name)} is in use now.` };
+    return { words: other ? `Another plugin changed that: ${ran || "something else"} ran, not ${cmd}.` : `${cmd} ran.` };
+  }
+  const not = state === "unknown" ? (model ? `It isn't certain that the model is ${modelName(name)} now.` : `It isn't certain that ${cmd} ran.`) : model ? "The model wasn't switched." : `${cmd} didn't run.`;
+  return { bad: true, words: `${not}${error && ` ${error}`}` };
+}

@@ -30,9 +30,10 @@
   <button class="icon-btn" id="back" type="button" aria-label="Back to sessions" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
   <h1 id="title"><img id="mark" src="/mark.png" alt="slash-rc" width="57" height="29"><span id="name"></span></h1>
   <div class="second">
-    <p class="doing" id="subtitle"></p>
     <p class="conn" id="conn" data-state="idle" role="status"><span class="dot" aria-hidden="true"></span><span id="conn-label">Starting…</span><span id="conn-to"></span></p>
+    <p class="doing" id="subtitle"></p>
   </div>
+  <button class="icon-btn" id="share" type="button" aria-label="Share this session" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2M3.5 20c.4-4 2.9-6 6.5-6 1.600 0 3 .4 4 1.200M18 13v7M14.500 16.500h7"/></svg></button>
   <button class="icon-btn" id="menu" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></button>
 </header>
 <nav class="tabs" id="tabs" hidden>
@@ -150,6 +151,7 @@
       <p class="muted" data-only="cloud">In a session on your computer, type <b class="nowrap">/slash-rc cloud</b>. It shows up here. Sessions shared only at home don't.</p>
       <p class="muted">In Codex, type a <b>$</b> in place of the slash.</p>
     </div>
+    <div class="empty" id="list-guest" hidden><p class="lead">Nothing is shared with you right now</p><p class="muted" id="list-guest-says"></p></div>
     <div id="by-computer"></div>
   </section>
 
@@ -176,6 +178,8 @@
     <button class="btn jump" id="jump" type="button" hidden>Latest <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div class="dock" id="dock">
       <div class="pending" id="pending"></div>
+      <div class="suggested" id="suggested" hidden></div>
+      <ul class="commands" id="commands" role="list" aria-label="Commands" hidden></ul>
       <p class="note" id="note" role="status" hidden></p>
       <form class="compose" id="compose" autocomplete="off">
         <ul class="along" id="along" role="list" aria-label="Pictures" hidden></ul>
@@ -194,6 +198,9 @@
   <form method="dialog" class="sheet-body">
     <header class="sheet-head"><h2 id="settings-h" tabindex="-1" autofocus>Settings</h2><button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
     <section id="session-actions" aria-labelledby="settings-h" hidden>
+      <div class="group" id="session-does" hidden><ul id="does-list" role="list"></ul></div>
+      <p class="muted" id="does-note" hidden></p>
+      <h3 id="place-h">Where it is open</h3>
       <ul class="places" id="place-list" role="list" hidden></ul>
       <p class="muted" id="place-note" hidden></p>
       <button class="btn lg" id="place-own" type="button" aria-haspopup="dialog" hidden></button>
@@ -207,6 +214,7 @@
     <section id="computer" aria-labelledby="computer-h">
       <h3 id="computer-h">Settings</h3>
       <dl class="facts" id="facts"></dl>
+      <button class="btn" id="rename-computer" type="button" aria-haspopup="dialog" hidden>Rename computer</button>
     </section>
     <section class="sheet-part" id="notify" aria-labelledby="notify-h" hidden>
       <h3 id="notify-h">Notifications</h3>

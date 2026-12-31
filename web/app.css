@@ -90,26 +90,22 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 .conn[data-state="retry"] .dot, .conn[data-state="connecting"] .dot { animation: pulse 1.6s var(--ease) infinite; }
 .conn[data-state="retry"] { color: var(--ink); }
 .conn[data-state="down"], .conn[data-state="elsewhere"] { color: var(--wrong); font-weight: 700; }
-/* In a session: its name, and below that what it is doing. The tool and the folder stand in what room is left there, each whole or not at
-   all. Whether this phone is connected is always said in words, in the middle beside both. */
-.bar.in { grid-template: "back name conn menu" auto "back doing conn menu" auto / auto minmax(0, 1fr) auto auto; column-gap: var(--s2); padding-left: calc(var(--safe-left) + 4px); }
+/* In a session: its name, and below that whether this phone is connected, in words, and what the session does or who watches it. That goes to a line of its own where
+   it doesn't fit, and the dot before it is cut off there. The tool and the folder stand in
+   what room is left there, each whole or not at all. */
+.bar.in { grid-template: "back name share menu" auto "back second share menu" auto / auto minmax(0, 1fr) auto auto; column-gap: 0; padding-left: calc(var(--safe-left) + 4px); }
+.bar.in :is(h1, .second) { margin-left: var(--s1); }
 .bar.in h1 { align-self: end; }
-.bar.in .second { display: contents; }
-.bar.in .conn { grid-area: conn; margin: 0; }
-.doing { grid-area: doing; align-self: start; display: flex; min-width: 0; margin: 0; }
+.bar.in .second { --sep: 0.9em; align-self: start; flex-wrap: wrap; align-items: baseline; gap: 0; margin-left: calc(var(--s1) - var(--sep)); font-size: var(--t2); clip-path: inset(-4px 0 -4px var(--sep)); }
+.bar.in .conn { flex: none; margin: 0 0 0 var(--sep); }
+.sep { flex: none; width: var(--sep); text-align: center; }
+.bar #share { grid-area: share; }
+.doing { flex: 1 1 auto; max-width: 100%; display: flex; min-width: 0; margin: 0; }
 .doing .now { flex: 0 1 auto; white-space: normal; }
-.doing .more { flex: 1 1 0; min-width: 0; height: 1.5em; height: 1lh; overflow: hidden; white-space: normal; } /* a second line doesn't show */
+.doing .more { flex: 1 1 0; width: 0; min-width: 0; height: 1.5em; height: 1lh; overflow: hidden; white-space: normal; } /* a second line doesn't show */
 .doing .more::before { content: ""; } /* or the first of them couldn't go to that line */
 .doing .more::before, .doing .more span { display: inline-block; white-space: pre; }
-/* A small phone, or large letters: there the connection stands beside what the session is doing, or has a line of its own. */
-@container (max-width: 22rem) {
-  .bar.in { grid-template: "back name menu" auto "back second menu" auto / auto minmax(0, 1fr) auto; }
-  .bar.in .second { align-self: start; display: flex; }
-  .bar.in .conn { flex: none; }
-  .doing { display: contents; }
-  .doing .more { margin-right: var(--s2); }
-}
-@container (max-width: 15rem) { .doing .more { display: none; } .doing .now { margin-right: var(--s2); } }
+@container (max-width: 15rem) { .doing .more { display: none; } }
 .doing .now[data-state="waiting"] { color: var(--call-words); font-weight: 700; }
 
 .icon-btn { flex: none; display: inline-grid; place-items: center; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: var(--r2); background: none; color: var(--ink); cursor: pointer; }
@@ -202,6 +198,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .sessions .one { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; } /* the state goes below where there isn't that much beside it */
 .sessions .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-bottom: 1px; font-size: var(--t4); font-weight: 700; line-height: 1.25; letter-spacing: -0.025em; }
 .sessions .path { display: block; font-size: var(--t2); color: var(--soft); }
+.sessions .idea-in { flex: 1 0 100%; margin-top: 6px; color: var(--ink); }
 .sessions .path span { display: inline-block; } /* the folder isn't torn apart while it fits below */
 .state { display: inline-flex; align-items: center; gap: 7px; font-size: var(--t2); color: var(--soft); white-space: nowrap; }
 .state[data-state="waiting"] { color: var(--call-words); font-weight: 700; }
@@ -274,6 +271,78 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .places li > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-height: 72px; padding: 10px 0; }
 .places .btn { min-width: 7.25rem; }
 
+/* ---------- names, models, commands, and people who watch (steer.js, share.js, people.js) ---------- */
+.small { font-size: var(--t2); }
+.why.flat { padding: 0; }
+.further { display: grid; justify-items: start; gap: var(--s2); }
+.further > p { margin: 0; }
+.sheet .places .one { font-size: var(--t3); }
+/* On or off, with what that means. The knob is where it is and also a colour. */
+.switch { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s3); min-height: var(--hit); cursor: pointer; }
+.switch :is(b, small) { display: block; }
+.switch small { font-size: var(--t2); color: var(--soft); }
+.switch input { appearance: none; -webkit-appearance: none; display: grid; align-items: center; width: 3.25rem; height: var(--hit); margin: 0; border: 0; border-radius: var(--r2); background: none; cursor: pointer; }
+.switch input::before, .switch input::after { content: ""; grid-area: 1 / 1; border-radius: 2rem; }
+.switch input::before { height: 2rem; border: 1px solid var(--edge); background: var(--field); transition: background var(--quick); }
+.switch input::after { width: 1.375rem; height: 1.375rem; margin-left: 5px; background: var(--edge); transition: transform var(--quick) var(--ease); forced-color-adjust: none; }
+.switch input:checked::before { border-color: var(--ink); background: var(--ink); }
+.switch input:checked::after { background: var(--on-ink); transform: translateX(calc(1.875rem - 10px)); }
+@media (forced-colors: active) { .switch input::after { background: CanvasText; } }
+/* What can be chosen, from edge to edge of a sheet: the one in use has a tick. */
+.picks { list-style: none; margin: 0 calc(-1 * var(--side)); padding: 0; border-top: 1px solid var(--rule); }
+.picks:empty { display: none; }
+.picks li, .commands li { border-bottom: 1px solid var(--rule); }
+.picks button { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 56px; padding: 7px var(--side); border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.picks button:active, .commands button:active { background: var(--quiet); }
+.picks button[aria-disabled="true"]:not([aria-current], [aria-busy]) { color: var(--off); cursor: not-allowed; }
+.picks .one { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.picks b { font-weight: 400; }
+.picks [aria-current] b { font-weight: 700; }
+.naming { display: grid; gap: var(--s3); }
+.naming :is(.field-label, p) { margin-top: 0; }
+.naming p { margin-bottom: 0; }
+.naming > .link { justify-self: start; }
+#session-does { margin-top: 0; }
+#rename-computer { margin-top: var(--s3); }
+/* The commands of a session, above the words that somebody has begun with a slash. */
+.dock > .commands { flex: 0 1 auto; min-height: 0; max-height: min(40cqh, 22rem); overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: calc(-1 * var(--s3)) 0 0; padding: 0; }
+.commands button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); width: 100%; min-height: 48px; padding: 10px 2px; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.commands b { flex: none; max-width: 100%; overflow-wrap: anywhere; }
+.commands span { flex: 1 1 9rem; min-width: 0; font-size: var(--t2); color: var(--soft); overflow-wrap: anywhere; }
+.commands button:focus-visible, .picks button:focus-visible { outline-offset: -3px; }
+/* What somebody else suggests. It needs no answer now, so its edge is ink and thin, and it stands below what does. */
+.dock > .suggested { flex: 0 1 auto; min-height: 0; max-height: 60cqh; display: flex; flex-direction: column; }
+.idea { flex: 0 1 auto; min-height: 0; display: grid; grid-template-rows: auto auto minmax(3.5rem, 1fr); grid-auto-rows: auto; gap: 10px; padding: 14px; border: 1px solid var(--ink); border-radius: var(--r3); background: var(--panel); overflow-y: auto; overscroll-behavior: contain; }
+.idea :is(h2, p) { margin: 0; }
+.idea h2 { font-size: var(--t5); font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; }
+.idea .from { margin-top: -8px; font-size: var(--t2); color: var(--soft); }
+.idea .text { min-height: 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r2); background: var(--paper); overflow-y: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; }
+.idea .text p { unicode-bidi: plaintext; }
+.idea .actions { margin: 0; }
+@container (max-height: 40rem) { .idea { display: block; } .idea > :is(p, .text, .either, .actions):not(.from) { margin-top: var(--s2); } .idea .from { margin-top: 0; } .idea .text { overflow: visible; } }
+/* One of two, side by side, or one below the other where that is too narrow. */
+.either { display: flex; flex-wrap: wrap; min-width: 0; margin: 0; padding: 3px; border: 1px solid var(--edge); border-radius: var(--r2); }
+.either label { flex: 1 1 8rem; position: relative; display: grid; place-items: center; min-height: var(--hit); padding: var(--s1) var(--s2); border-radius: var(--r1); text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.either input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.either label:has(:checked) { background: var(--ink); color: var(--on-ink); font-weight: 700; }
+.either label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+@media (forced-colors: active) { .either label:has(:checked) { outline: 2px solid Highlight; } }
+/* People: rows with keys at the end, and the fields for a name. */
+.places .acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.places .acts .btn { min-width: 0; }
+#v-people .group { margin: 0 calc(-1 * var(--side)); border-top: 1px solid var(--rule); }
+#v-people .leaf > .why { padding-bottom: var(--s2); }
+#v-people .leaf .btn { margin-top: 0; }
+#v-people .leaf > .btn, #v-people form > .btn.lg { margin-top: var(--s3); }
+#v-people :is(.part .muted, form + .muted) { margin-top: var(--s3); }
+#v-people .paste .btn { align-self: stretch; }
+#v-people .paste .field-label { margin-top: 0; }
+#v-people .paste .muted { margin-block: var(--s2) 0; }
+#person .group, #person section .btn { margin-top: var(--s2); }
+#person section p { margin: 0; font-size: var(--t2); }
+.account .group { margin: 0 calc(-1 * var(--side)) var(--s4); border-top: 1px solid var(--rule); }
+.account .group b { font-weight: 700; }
+
 /* ---------- the conversation ---------- */
 .view.session { padding: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; }
 .thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; padding: var(--s4) calc(var(--safe-right) + var(--side)) var(--s4) calc(var(--safe-left) + var(--side)); display: flex; flex-direction: column; --between: 14px; gap: var(--between); }
@@ -284,6 +353,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .msg.user .meta { display: flex; gap: 6px; margin-top: 2px; font-size: var(--t1); color: var(--soft); }
 .msg.user .meta .sign { width: 16px; height: 16px; margin-top: 1px; }
 .msg.user.queued { background: none; border: 1px dashed var(--edge); }
+.msg.user.passed { background: var(--paper); border-color: var(--ink); } /* somebody else wrote it */
 .msg.user.failed { background: none; border-color: var(--wrong); }
 .msg.user.failed .meta { color: var(--wrong); }
 .msg .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
@@ -388,6 +458,11 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .ran > pre:focus-visible { outline-offset: -3px; }
 .by { margin: 0; font-size: var(--t1); }
 .turn { align-self: center; max-width: 36rem; font-size: var(--t1); color: var(--soft); text-align: center; overflow-wrap: anywhere; }
+
+.ordered { align-self: stretch; display: grid; justify-items: center; gap: var(--s2); }
+.ordered .turn { display: flex; align-items: baseline; gap: 7px; margin: 0; }
+.turn.bad { color: var(--wrong); }
+.wrote { justify-self: stretch; max-height: 60svh; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r2); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; font-size: var(--t2); }
 
 .jump { position: absolute; right: calc(var(--safe-right) + var(--side)); bottom: calc(var(--dock-h, 80px) + var(--s3)); background: var(--panel); font-size: var(--t2); }
 .jump svg { width: 16px; height: 16px; }
@@ -670,7 +745,7 @@ dialog.large[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / mi
   .go:enabled:hover svg, .out:hover svg { background: var(--ink-over); }
   .icon-btn:is(:disabled, [aria-disabled="true"]):hover { background: none; }
   .pics.looked { scrollbar-width: thin; }
-  .opt:not(:has(:checked)):hover { background: var(--quiet); }
+  .opt:not(:has(:checked)):hover, .either label:not(:has(:checked)):hover, .picks button:not([aria-disabled="true"]):hover, .commands button:hover { background: var(--quiet); }
 }
 @media (pointer: fine) { :root { --hit: 40px; } }
 @media (prefers-contrast: more) { :root { --soft: var(--ink); --hint: var(--ink); --off: var(--soft); --edge: var(--ink); --rule: var(--edge); --computer-soft: var(--on-computer); } }

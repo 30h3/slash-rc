@@ -1,0 +1,281 @@
+// People who watch a session, what they suggest, and what one's own phone can order in it (web/share.js, steer.js, people.js), in the hosted app with a real relay, a
+// real computer and the real account service. ada shares, bob watches. The mod, which slash-rc has inside Claude Code, is played here.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import path from "node:path";
+import { sleep } from "../../test/support/daemon.mjs";
+import { prove } from "../../lib/proof.mjs";
+import { fromInbox, say, user } from "../../test/support/transcripts.mjs";
+import { known } from "../../accounts/test/support.mjs";
+import { readCode } from "../../web/pair-code.js";
+import { look } from "../look.mjs";
+import { World, live, until } from "../support.mjs";
+
+const ADA = { id: 1, login: "ada-there" }, BOB = { id: 2, login: "bob-there" }, now = (l) => ({ ...l, timestamp: new Date().toISOString() });
+const LINES = [user(1, "Fix the test that fails now and then"), say(2, "m2", "It waited a fixed second. It now waits for the server itself.")];
+const MENU = {
+  model: "claude-opus-5-6", models: ["default", "opus", "sonnet", "haiku"],
+  commands: [["compact", "builtin", ""], ["context", "builtin", ""], ["clear", "builtin", ""], ["exit", "builtin", ""], ["fix-issue", "user", "Fix a GitHub issue by its number"]].map(([name, source, description]) => ({ name, source, description })),
+};
+let w, n = 0;
+const s = () => w.hosted.accounts.s, d = () => w.daemon, status = () => d().call("GET", "/local/status");
+test.before(async () => {
+  w = await World.start({ account: true });
+  const [ada, bob] = [await known(s(), "ada", ADA.id), await known(s(), "bob", BOB.id)];
+  await known(s(), "cyd", 3).then((cyd) => cyd.about("ask", "ada"));
+  await ada.about("ask", "bob");
+  await bob.about("accept", "ada");
+  const app = s().webApp();
+  app.fetch = (url, how) => fetch(url, { ...how, headers: { origin: w.app } });
+  await app.signIn(ADA);
+  await app.account.addComputer(readCode(await d().cloudCode()));
+  await until(async () => (await status()).cloud.account?.whose, "in the account", 20e3);
+});
+test.after(() => w?.stop());
+
+const open = [];
+test.afterEach(async () => {
+  for (const page of open.splice(0)) {
+    await page.context().close();
+    assert.deepEqual(page.problems, [], "no errors on the page");
+  }
+  s().db.db.exec("DELETE FROM doors");
+  for (const x of (await status()).sessions) await d().call("POST", "/local/session/off", { sid: x.sid });
+  for (const { id } of (await status()).devices) await d().call("POST", "/local/revoke", { id });
+  await d().kill();
+  await d().up();
+});
+
+const phone = async (kind = "android", options) => { const page = await w.open(kind, options); open.push(page); return page; };
+const says = (page, sel) => page.locator(sel).first().innerText().then((x) => x.replace(/\s+/g, " ").trim());
+const hears = (page, sel, what, ms = 10e3) => until(async () => { const is = await page.locator(sel).first().innerText({ timeout: 300 }).then((x) => x.replace(/\s+/g, " ").trim(), () => ""); return (what.test ? what.test(is) : is === what) && is; }, `${sel}: ${what}`, ms)
+  .catch(async (e) => { throw new Error(`${e.message}. The page says: ${await says(page, "body")}`); });
+const signIn = async (page, person) => {
+  s().github.person = person;
+  await page.goto(`${w.app}/#/people`);
+  await page.click('button:has-text("Continue with GitHub") >> visible=true');
+};
+const session = async (options = {}) => {
+  const x = await d().session(`atlas-${++n}`, { scope: "cloud", lines: LINES.map((l) => ({ ...l, version: "2.1.358", entrypoint: "cli" })), title: "", ...options });
+  x.taken = x.courier("c1", { take: (m) => { x.write(now(fromInbox(5, m.text))); return "ids"; } });
+  return x;
+};
+const at = (page, x) => page.goto(`${w.app}/#/s/${x.sid}`).then(() => page.waitForSelector("#v-session:not([hidden])")).then(() => live(page));
+// The owner's phone, on that session.
+const owner = async (x, kind, options) => { const page = await phone(kind, options); await w.pair(page); await at(page, x); return page; };
+// Somebody's browser, signed in on the page "People".
+const people = async (person, kind, options) => { const page = await phone(kind, options); await signIn(page, person); await page.waitForSelector("#v-people .why, #v-signin:not([hidden]), #v-people #people-c", { timeout: 15e3 }); return page; };
+// bob's phone waits at ada's door, and ada types its number.
+async function letIn(a, b) {
+  if (await b.locator("#v-people").isHidden()) await b.click('#v-signin button:text-is("People")');
+  await b.click('#v-people button:has-text("@ada")');
+  await b.click('#person button:has-text("Show a number")');
+  const number = await until(async () => { const x = (await b.locator("#v-signin .number .sr").textContent({ timeout: 300 }).catch(() => "")).replace(/\D/g, ""); return x.length === 6 && x; }, "a number", 15e3);
+  await a.fill("#guest-number", number);
+  await a.click('#v-people button:has-text("Let in")');
+}
+const guest = (page) => hears(page, "#v-list", /shared with you|Shared by/, 20e3);
+const asMod = (body) => new Promise((yes, no) => {
+  const req = http.request({ socketPath: d().sock, method: "POST", path: "/local/mod", headers: { "content-type": "application/json", "x-proof": prove(d().sock) } }, (res) => { let text = ""; res.on("data", (x) => { text += x; }); res.on("end", () => yes(JSON.parse(text))); });
+  req.on("error", no);
+  req.end(JSON.stringify(body));
+});
+// The mod of a session: says what there is, and does what it is told as `does` says. It asks again and again, as the real one does.
+function mod(x, does = () => ({}), menu = MENU) {
+  const it = { got: [], on: true };
+  it.done = (async () => {
+    let more = { menu };
+    while (it.on) {
+      const r = await asMod({ sid: x.sid, mid: "m1", ...more }).catch(() => null);
+      if (!it.on) return;
+      more = {};
+      if (!r?.order) { await sleep(50); continue; }
+      it.got.push(`${r.order.do} ${r.order.name}`);
+      const did = await does(r.order);
+      if (did) more = { did: { id: r.order.id, ok: true, ...did } };
+    }
+  })();
+  return it;
+}
+
+test("a session is shared from its own top: with somebody new by user name and number, who then watches and suggests, and what they suggest goes out only from here", async () => {
+  const x = await session(), a = await owner(x), { taken } = x;
+  await a.waitForSelector("#share:not([hidden])");
+  await a.click("#share");
+  await hears(a, "#share-it .further", /sign in to slash-rc Cloud/);
+  assert.equal(await a.locator("#share-all").isChecked(), false);
+  await a.click('#share-it button:has-text("Sign in")');
+  s().github.person = ADA;
+  await a.click('#v-people button:has-text("Continue with GitHub")');
+  await hears(a, "#v-people", /Your user name: @ada/, 20e3);
+  await hears(a, "#v-people", /Asks to connect @cyd/);
+  await a.click('#v-people button:has-text("@bob")');
+  assert.match(await says(a, "#person"), /@bob .*Share your sessions/);
+  await a.click('#person button:has-text("Let bob in")');
+  const b = await people(BOB);
+  await letIn(a, b);
+  await hears(a, "#people-h", "bob is in", 30e3);
+  await guest(b);
+  await hears(b, "#v-list", /Nothing is shared with you right now When ada shares a session, it shows up here\./);
+
+  await a.goto(`${w.app}/#/s/${x.sid}`);
+  await a.click("#share");
+  await hears(a, "#share-it .places", /bob/);
+  await a.click('#share-it button:has-text("Share")');
+  await hears(a, "#share-it .places", /bob Sees what comes since/);
+  await b.waitForSelector(".sessions a");
+  assert.match(await says(b, ".sessions a"), /Claude Code session.*Shared by ada/);
+  await b.click(".sessions a");
+  await hears(b, "#thread", /^You see the session from here on/);
+  await hears(b, "#conn-label", "Shared by ada");
+  await a.keyboard.press("Escape");
+  await hears(a, "#subtitle", /bob is watching/);
+  assert.equal(await b.locator("#share, #picture").filter({ visible: true }).count(), 0);
+
+  await b.fill("#input", "Update the notes for the release too");
+  await b.click("#send");
+  await hears(b, "#thread", /Waiting for ada/);
+  await hears(a, "#suggested", /Send this to the session\? bob suggests Update the notes for the release too/);
+  await sleep(600);
+  await a.click('#suggested button:has-text("Send")');
+  await until(() => taken.got.length, "the message");
+  assert.match(taken.got[0].text, /bob/);
+  await a.waitForSelector("#suggested", { state: "hidden" });
+  await hears(b, "#thread", /Update the notes for the release too/);
+
+  await a.click("#share");
+  await a.click('#share-it button:has-text("Stop")');
+  await b.waitForSelector("#v-list:not([hidden])");
+  await hears(b, ".toast", /Not shared any more/);
+});
+
+test("commands: a slash lists them, /clear asks first and takes this phone along to the new session, and the model is switched in a sheet", async () => {
+  const x = await session({ title: "Flaky test", pid: process.pid });
+  const m = mod(x, async (o) => {
+    await sleep(100);
+    if (o.do === "model") return { value: "sonnet", model: "claude-sonnet-5-6" };
+    if (o.name === "clear") { // as Claude Code does it: the old session says that it was cleared, a hook of the new one in the same process that it is there, and so does the mod
+      const sid = `${x.sid}-new`, transcript = path.join(d().dir, `${sid}.jsonl`), cleared = (more) => d().call("POST", "/local/session/cleared", { sid, ...more });
+      await d().call("POST", "/local/event", { sid: x.sid, event: "end", reason: "clear" });
+      await sleep(800); // the old one has gone, and this phone waits
+      await cleared({ pid: process.pid, transcript });
+      await cleared({ mid: "m1", id: o.id, was: x.sid });
+      return null;
+    }
+    return { text: "Context: 41% used" };
+  });
+  const a = await owner(x);
+  await a.waitForSelector("#share:not([hidden])");
+  await a.fill("#input", "/co");
+  await hears(a, "#commands", /\/compact Shorten the conversation so far \/context/);
+  await a.keyboard.press("ArrowDown");
+  await a.keyboard.press("ArrowDown");
+  assert.match(await a.evaluate(() => document.activeElement.textContent), /^\/context/);
+  await a.keyboard.press("Enter");
+  await hears(a, "#thread", /Context: 41% used/);
+  assert.equal(await a.inputValue("#input"), "");
+
+  await a.click("#menu");
+  await hears(a, "#does-list", /Rename session Flaky test Model Opus 5\.6/);
+  await a.click('#does-list button:has-text("Model")');
+  await hears(a, "#model", /New sessions on this computer will start with it, too\./);
+  await a.click('#model button:has-text("Sonnet")');
+  await until(() => m.got.includes("model sonnet"), "the order");
+  await a.waitForSelector('#model [aria-busy="true"]', { state: "detached" });
+  await a.click("#model .icon-btn");
+
+  await a.click("#menu");
+  await a.click('#does-list button:has-text("Rename")');
+  await a.fill("#rename-name", "Release");
+  await a.keyboard.press("Enter");
+  await hears(a, "h1", "Release");
+
+  await a.fill("#input", "/clear");
+  await a.click("#send");
+  await hears(a, "#confirm", /Start over\? This empties the conversation/);
+  await a.click('#confirm button:has-text("Cancel")');
+  assert.ok(!m.got.includes("command clear"));
+  assert.equal(await a.inputValue("#input"), "/clear");
+  await a.click("#send");
+  await a.click('#confirm button:has-text("Clear")');
+  await until(async () => /-new$/.test(await a.evaluate(() => location.hash)), "the new session", 15e3);
+  await hears(a, "#thread", /The conversation was cleared|This is the new conversation|Nothing here yet/);
+  await hears(a, "h1", "Release");
+  m.on = false;
+});
+
+test("the new screens: nothing sticks out, all can be reached and read", async () => {
+  const x = await session(), m = mod(x), a = await owner(x, "android", { bypassCSP: true });
+  await signInHere(a);
+  await a.waitForSelector("#v-people .why", { timeout: 15e3 });
+  await look(a, "people");
+  await a.goto(`${w.app}/#/people/name`);
+  await hears(a, "#v-people", /You can change it again/);
+  await look(a, "name");
+  await a.goto(`${w.app}/#/people`);
+  await a.click('#v-people button:has-text("@bob")');
+  await look(a, "person");
+  await a.click('#person button:has-text("Let bob in")');
+  await a.waitForSelector("#guest-number");
+  await look(a, "let-in");
+  const b = await phone("android", { bypassCSP: true });
+  await signIn(b, BOB);
+  await b.waitForSelector("#v-signin .number", { timeout: 15e3 });
+  await letIn(a, b);
+  await hears(a, "#people-h", "bob is in", 30e3);
+  await guest(b);
+  await look(b, "guest-list");
+  await a.goto(`${w.app}/#/s/${x.sid}`);
+  await a.click("#share");
+  await a.click('#share-it .places button:has-text("Share")');
+  await hears(a, "#share-it .places", /bob .*Sees what comes since/);
+  await look(a, "share");
+  await a.keyboard.press("Escape");
+  await b.click(".sessions a");
+  await hears(b, "#thread", /You see the session from here on/);
+  x.write(now(user(3, "Now the notes for the release")), now(say(4, "m4", "I'll begin with what changed for people who use it.")));
+  await b.fill("#input", "Say in the notes that nothing has to be set up again");
+  await b.click("#send");
+  await hears(b, "#thread", /Waiting for ada/);
+  await look(b, "guest");
+  await a.waitForSelector("#idea-h");
+  await look(a, "suggestion");
+  await b.click('#thread button:has-text("Take back")');
+  await a.waitForSelector("#suggested", { state: "hidden" });
+  await b.fill("#input", "/clear");
+  await b.click("#send");
+  await hears(a, "#suggested", /Run this in the session\?.*Commands run as yours/);
+  await look(a, "suggested-command");
+  await a.click('#suggested button:has-text("Dismiss")');
+  await a.waitForSelector("#suggested", { state: "hidden" });
+  await a.fill("#input", "/");
+  await a.waitForSelector("#commands button");
+  await look(a, "commands");
+  await a.fill("#input", "/clear");
+  await a.click("#send");
+  await a.waitForSelector("#confirm[open]");
+  await look(a, "clear");
+  await a.click('#confirm button:has-text("Cancel")');
+  await a.fill("#input", "");
+  await a.click("#menu");
+  await a.waitForSelector("#does-list li + li");
+  await look(a, "session-menu");
+  await a.click('#does-list button:has-text("Model")');
+  await a.waitForSelector("#model .picks button");
+  await look(a, "model");
+  await a.click("#model .icon-btn");
+  await a.click("#menu");
+  await a.click('#does-list button:has-text("Rename")');
+  await look(a, "rename");
+  await a.click('#rename button:has-text("Cancel")');
+  await b.click("#menu");
+  await look(b, "guest-menu");
+  await a.goto(`${w.app}/#/connections`);
+  await hears(a, "#v-connections", /bob Guest, sees/);
+  await look(a, "connections");
+  await a.click('#v-connections button:has-text("Guest, sees")');
+  await look(a, "guest-there");
+  m.on = false;
+});
+async function signInHere(a) { await signIn(a, ADA); }
