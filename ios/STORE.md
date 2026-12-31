@@ -16,7 +16,7 @@ For the first version: with slash-rc Cloud, both ways to sign in, and not in the
 | | The push service runs, and its line is in `ios/Store.xcconfig`. Or the first version goes without notifications | Owner | 6 |
 | | The web app, the relay and the account service that this version talks to are online: getting in by a number and *Connections* need all three, and slash-rc on the computer in the version that has them | Whoever publishes | 7 |
 | **On a real iPhone** | [The list](../docs/iphone-checklist.md#d-the-iphone-app), also for getting in by a number, letting in another phone, Connections and Apple's button, and [with two people](../docs/iphone-checklist.md#f-two-people-with-two-iphones). A simulator has shown most of it, but neither Apple's sheet nor the page for reporting | Owner | 7 |
-| **People** | Somebody reads hello@slash-rc.ai and answers in time. The notes say 24 hours, in `<>`: that is a promise, and the owner's to make | Owner | 1 |
+| **People** | Somebody reads hello@slash-rc.ai and answers in time. The notes promise 2 days, as the owner chose | Owner | 1 |
 | **Texts** | In the notes: the iPhones it was tested on. For the review: a name, a phone number and an e-mail address | Owner | 9 |
 | | The video for the reviewer, taken with a camera | Owner | 7 |
 | | The privacy page is online, names both Apple and GitHub, and says what an account keeps. **User names and people aren't on it yet**: the name, who is connected with whom, requests and blocks, and that a report is a mail | Whoever publishes | 2 |
@@ -154,7 +154,7 @@ PEOPLE (1.2)
 Sharing is private, between two people who know each other. Nobody can be searched for, there is no public content, and no chat with strangers: one types the other's whole user name, the other has to accept, and then a six-digit number is typed once for each phone.
 - Filter: nothing a guest writes reaches a session until its owner has read it and taps "Send". Hidden characters are marked. User names that insult or pass for somebody official can't be picked.
 - Block: on a person's page and at each request. It ends what the two share.
-- Report: in the same places and where a guest watches. It opens a mail to us with the user names filled in. Sessions are encrypted end to end, so we know what we are told. We answer <within 24 hours>, and can take a user name away or block the account.
+- Report: in the same places and where a guest watches. It opens a mail to us with the user names filled in. Sessions are encrypted end to end, so we know what we are told. We answer within 2 days, and can take a user name away or block the account.
 - Contact: hello@slash-rc.ai, in the app and on https://slash-rc.ai
 
 SIGNING IN
