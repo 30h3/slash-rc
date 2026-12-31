@@ -13,6 +13,7 @@ import { forCompanion } from "../../lib/local.mjs";
 import { P, ensureHome, safeId } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { outdated } from "../../lib/proof.mjs";
+import { Bell } from "./bell.mjs";
 import { PLAIN, typed } from "./records.mjs";
 import { Session } from "./session.mjs";
 
@@ -88,7 +89,12 @@ async function hook(agy) {
   const event = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   let command = typed(event);
   for (let i = 0; i < 10 && command === undefined; i++) { await sleep(100); command = typed(event); }
-  if (typeof command !== "string") return ask(event);
+  if (typeof command !== "string") {
+    const said = await ask(event);
+    // The session isn't shared any more. A bell that is still there ends now that a turn begins, so that agy's report about it is no turn by itself.
+    if (!said && event.hookEventName === "PreInvocation" && event.conversationId === event.rootConversationId) new Bell(event.conversationId).end();
+    return said;
+  }
   const why = await notAPerson(agy);
   if (why) return toPerson(why);
   const line = () => ask({ ...event, command, agy }).catch((e) => toPerson(e.message));
