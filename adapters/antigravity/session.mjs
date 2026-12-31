@@ -27,16 +27,18 @@ import { lastKey, terminalOf } from "../../lib/process.mjs";
 import { onBlack } from "../../lib/qr.mjs";
 import { Tail } from "../../lib/tail.mjs";
 import { Bell, COMMAND } from "./bell.mjs";
+import { Front, NOBODY, STILL, restOf, unasked } from "./unasked.mjs";
 import { Log, PLAIN, answered, notes, pathOf, prompt, refused } from "./records.mjs";
 
 const HARNESS = { id: "antigravity", app: "Antigravity", who: "Antigravity", command: "/slash-rc" };
 
-const ON = {}; // agy goes on as if slash-rc weren't there, with its own prompt if it has one
+const ON = {}; // agy goes on as if slash-rc weren't there, with its own prompt if it has one. Never for a call that the phone was asked about (unasked.mjs)
 const ENOUGH = { injectSteps: [{ errorMessage: { userMessage: `${PLAIN}Stopped from your phone.` } }], terminationBehavior: "terminate" };
 const ALLOWED = { decision: "auto_approve" }, DENIED = { decision: "deny", reason: "The user denied this." }, STOPPED = { decision: "deny", reason: "The user stopped this from their phone." };
 
 const BACK = "The computer has this session again. You can follow it here, and a message gets in while Antigravity is working. Type /slash-rc there to have it here.";
 const LOST = "The computer lost touch with slash-rc, so it took this session back. Type /slash-rc there to have it here.";
+const DEAF = "The bell in the terminal has ended, so a message gets in only while Antigravity is working. You are asked as before. Type /slash-rc there to have all of it again.";
 const APART = "The computer lost touch with slash-rc. Until it is back, Antigravity asks only there.";
 const SILENT = "slash-rc doesn't answer, so this session isn't shared now. Type /slash-rc to try again."; // for whoever typed something at the computer
 
@@ -54,7 +56,8 @@ const TIMES = {
   ring: 10e3, // how long agy can take to begin a turn after the bell
   arm: 5000, // how long the bell can take to be there once agy has run it
   lost: 20e3, // how long the daemon can be gone, as for an update, or hang, until the computer gets the session back
-  still: process.platform === "linux" ? 9e3 : 2e3, // how long no key is pressed at the computer until a prompt opens there (see lastKey)
+  still: STILL,
+  linger: 60e3, // how long this stays after its end to see to it that a turn ends, too
   near: 60e3, // how long after the last key at the computer prompts open there
   there: 2000, // how long agy hasn't come back with a call that is left to it until the phone says that it runs, or asks there
   file: 5000, // when a call should have come back, unless agy asks about it: one for a file, or a command that agy doesn't wait for,
@@ -71,10 +74,10 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 
 export class Session {
   // over(): there is nothing left to follow. For tests: `line`, another socket for Share, `times`, and what says which terminal agy is in.
-  constructor(sid, { over = () => {}, line, times, terminal = terminalOf, bell = new Bell(sid) } = {}) {
+  constructor(sid, { over = () => {}, line, times, terminal = terminalOf, bell = new Bell(sid), instead = unasked } = {}) {
     Object.assign(this, {
-      sid, over, line, times: { ...TIMES, ...times }, terminal, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
-      bell, both: false, rung: null, setup: false, arming: false, // whether the bell is there; see `ring`; whether this is still the turn of /slash-rc itself, and the bell is yet to come
+      sid, over, line, times: { ...TIMES, ...times }, terminal, instead, front: null, ends: "", lingers: null, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
+      bell, both: false, deaf: false, rung: null, setup: false, arming: false, // whether both work, and whether the bell has ended since; see `ring`; whether this is still the turn of /slash-rc itself, and the bell is yet to come
       phoned: 0, // when the phone was last used, as far as that gets here: a message, an answer or a Stop
       away: false, held: null, looks: {}, // whether the phone has the session, the hook that waits at the end of a turn, and see `lasts`
       busy: false, since: 0, resting: "", rested: 0, quiet: null, // a turn as a phone sees it; and how agy's loop ended ("" while it runs), and when
@@ -110,12 +113,14 @@ export class Session {
       onRecord: (rec) => this.share.put(rec), onRewrite: () => this.tell(), onSignal: (what) => this.heard(what),
     }).start({ pollMs: this.times.look });
     this.timer = setInterval(() => this.look(), this.times.look);
+    this.front = new Front(transcriptPath, this.sid);
     this.terminal(agy).then((tty) => { this.tty = tty; });
   }
 
   // One step of agy's, which waits until `hook.answer()`.
   take(hook) {
     const e = hook.event;
+    if (this.done) return this.last(hook);
     if (!this.share) this.begin(e);
     this.tail.read(); // what led to this step has been written down by now
     if (e.conversationId !== this.sid) return this.helper(hook);
@@ -319,17 +324,33 @@ export class Session {
       this.arming = "run";
       return hook.answer({ overwrite: { CommandLine: COMMAND, IsDaemon: true, WaitMsBeforeAsync: 500 } });
     }
-    const asks = prompt(e.toolCall, e), there = !this.away || this.near;
+    const asks = prompt(e.toolCall, e), there = !this.away || this.near; // whether agy may ask there itself
     if (!asks || (this.away && this.allowed.has(asks.key))) {
       hook.answer(asks ? { ...ALLOWED, ...asks.also } : ON);
       return this.expect(e);
     }
     const id = `${e.stepIdx}.${++this.asked}`, { key, also, at, unseen } = asks;
-    const ask = { id, hook, key, also, at, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: lastKey(this.tty), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
+    const ask = { id, hook, key, also, at, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: 0, phoned: false, prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
     this.asks.set(id, ask);
-    if (!there) return this.offer(ask);
+    if (there) this.settleDown(ask);
+    else this.toPhone(ask);
+  }
+
+  // It opens in the terminal, but not under somebody's fingers. If they have used the phone meanwhile, it goes there after all.
+  settleDown(ask) {
+    if (ask.left || this.asks.get(ask.id) !== ask) return;
+    const left = restOf(this.tty, this.times.still);
+    if (this.away && !this.near) return this.toPhone(ask);
+    if (left) return setTimeout(() => this.settleDown(ask), left).unref();
     this.leave(ask);
     setTimeout(() => this.offer(ask), this.times.there).unref();
+  }
+
+  // From here on nothing but a yes lets it run.
+  toPhone(ask) {
+    ask.hook.asked?.();
+    Object.assign(ask, { phoned: true, since: lastKey(this.tty) });
+    this.offer(ask);
   }
 
   async offer(ask) {
@@ -375,25 +396,40 @@ export class Session {
     return asks.length > 0;
   }
 
-  // agy asks at the computer instead.
+  // agy asks at the computer instead. Where the phone was asked before, it has to, or the call is refused.
   leave(ask) {
-    ask.left = ask.prompt.there = true;
-    if (!ask.hook.over) this.share.settled(ask.id, "there");
-    ask.hook.answer(ON);
+    ask.left = true;
+    if (ask.hook.over) return;
+    const answer = ask.phoned ? this.instead(ask.hook.event, this.agy) : ON;
+    if (answer.decision === "deny") return this.refused(ask, answer);
+    ask.sure = !!answer.decision; // it does ask
+    ask.prompt.there = !ask.sure || "only";
+    this.share.settled(ask.id, ask.sure ? "expired" : "there");
+    ask.hook.answer(answer);
+  }
+
+  // The model could try the same once more, and then nobody might be asked: the turn ends, as after a Deny.
+  refused(ask, answer) {
+    this.asks.delete(ask.id);
+    this.log.note(`${NOBODY.replace("The user's phone", "Your phone")} Antigravity can't ask at the computer: its tool permission is always-proceed there, or it can't be told. So it wasn't done.`);
+    ask.hook.answer(answer);
+    this.share.settled(ask.id, "computer", ask.call);
+    this.ends = ask.hook.event.conversationId;
+    this.no(ask);
   }
 
   // Its terminal shows no prompt while a phone has it. But whoever is there comes first: once a key was pressed, it opens there. Not
   // before their fingers rest, though, or it would take what they type for an answer.
   keys() {
     const key = lastKey(this.tty);
-    if (Date.now() - key > this.times.still) for (const a of this.asks.values()) if (!a.left && a.since && a.since !== key) this.leave(a);
+    if (this.asks.size && Date.now() - key > this.times.still && this.front.is) for (const a of this.asks.values()) if (a.phoned && !a.left && a.since && a.since !== key) this.leave(a);
   }
 
   // Whether the person was last at the computer: a key was pressed there a moment ago, and the phone wasn't used after it. If that isn't
   // known, they weren't, because a prompt that is open there is one that the phone can't answer. What agy writes, and the bell, are no keys.
   get near() {
     const key = lastKey(this.tty), ago = Date.now() - key;
-    return this.both && key > this.phoned && ago > -1000 && ago < this.times.near;
+    return this.both && key > this.phoned && ago > -1000 && ago < this.times.near && this.front.is;
   }
 
   // Even what the phone has allowed can make agy ask at the computer: a rule of the person's own says so, or it is a file that agy
@@ -408,7 +444,7 @@ export class Session {
 
   returned({ conversationId, stepIdx, toolCall: { id, name, args = {} }, result, error }) {
     this.forget((call, at) => at === `${conversationId} ${id}`);
-    this.closed((e) => e.conversationId === conversationId && e.toolCall.id === id, name === "ask_question" ? "answered-computer" : "allowed-computer");
+    this.closed((e) => e.conversationId === conversationId && e.toolCall.id === id, name === "ask_question" ? "answered-computer" : (a) => (a.sure && !error ? "allowed-computer" : "computer"));
     if (name === "invoke_subagent") [...String(result).matchAll(/"conversationId": *"([\w-]+)"/g)].forEach(([, child], i) => {
       this.known.set(child, { name: String((args.Subagents?.[i] || args).Role || "subagent"), by: conversationId }); // one by one, or a list of them
       this.helpers.add(child);
@@ -430,7 +466,7 @@ export class Session {
   }
 
   closed(which, how) {
-    for (const a of this.asks.values()) if (a.left && which(a.hook.event)) { this.asks.delete(a.id); this.share.settled(a.id, how, a.call); }
+    for (const a of this.asks.values()) if (a.left && which(a.hook.event)) { this.asks.delete(a.id); this.share.settled(a.id, typeof how === "function" ? how(a) : how, a.call); }
   }
 
   // A subagent is a conversation of its own, with hooks of its own. A phone sees what it asks, and that something is going on.
@@ -565,9 +601,10 @@ export class Session {
 
   look() {
     if (!alive(this.agy)) return this.finish("the session ended");
-    if (this.both && !this.bell.there) {
-      this.both = false; // somebody has ended it at the computer
-      this.back();
+    // Its end changes nobody's part: the model can end it, and agy asks nobody about that.
+    if (this.both && this.away && this.deaf === this.bell.there) {
+      this.deaf = !this.deaf;
+      if (this.deaf) this.log.note(DEAF);
     }
     // While something waits for the daemon, that has to answer every few seconds. One that hangs keeps its line open.
     if (this.lasts("alone", this.away || this.commanded || this.both)) {
@@ -598,12 +635,28 @@ export class Session {
     clearTimeout(this.quiet);
     this.forget(() => true);
     this.tail?.stop();
+    const open = [...this.asks.values()].filter((a) => !a.left);
+    for (const a of open) this.leave(a);
     if (why) this.share?.end(why);
-    for (const a of this.asks.values()) this.leave(a);
     this.held?.answer(this.held.on);
     clearTimeout(this.rung);
     // The bell stays until the person's next prompt (main.mjs): agy tells its model when it ends, and by itself that would start a turn.
     if (!alive(this.agy)) this.bell.end();
+    if (!this.ends || !alive(this.agy)) return this.over();
+    this.lingers = setTimeout(() => this.over(), this.times.linger);
+  }
+
+  // The turn in which the last prompt was refused, because agy can't ask, ends with this.
+  last(hook) {
+    const { hookEventName: name, conversationId, command } = hook.event, again = typeof command === "string"; // /slash-rc, which takes a new process
+    if (!this.lingers || (!again && conversationId !== this.ends)) return hook.answer(ON);
+    if (name === "PreToolUse") return hook.answer(STOPPED);
+    if (!again && name !== "PostInvocation") return hook.answer(ON);
+    if (again) this.over();
+    if (again) return hook.answer(null);
+    hook.answer({ ...ENOUGH, injectSteps: [{ errorMessage: { userMessage: `${PLAIN}Your phone was asked, and nobody allowed it. So this turn ends here.` } }] });
+    clearTimeout(this.lingers);
+    this.lingers = null;
     this.over();
   }
 }
