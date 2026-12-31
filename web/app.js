@@ -85,7 +85,7 @@ function trouble(c) {
   if (here && state !== "down") return null;
   const common = COMMON.has(code), above = several() && (!here || (common && !computers.some((x) => x.link.live)));
   if (!here) return { text: "slash-rc is open in another tab or window of this browser.", does: "Use it here", go: takeOver, above };
-  const why = detail || "Can't reach your computer.", more = !CLOUD ? " Away from home it takes slash-rc Cloud or your own VPN." : common || /awake/.test(why) ? "" : " It has to be awake and online.";
+  const why = detail || "Can't reach your computer.", more = !CLOUD ? " Away from home it takes slash-rc Cloud or your own VPN." : common || code === "limit" || /awake/.test(why) ? "" : " It has to be awake and online.";
   const says = (t) => `${several() || c.guest ? t.replace(/\byour computer\b/i, () => called(c)) : t}${more}`;
   // beside: under its name, where "Not connected" stands already.
   return { text: says(why), beside: says(why.replace(/^Your computer isn't connected\. /, "")), does: "Try now", go: () => { for (const x of above ? computers : [c]) if (!x.link.live) x.link.retry(); }, above };

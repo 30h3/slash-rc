@@ -394,7 +394,7 @@ export class SignIn {
     if (had) got.had.push(had);
     if (had || !code || got.rooms.has(code.room)) return;
     got.rooms.add(code.room);
-    try { got.here.push(await this.app.bring(code, guest && { guest: guest.of })); } catch { got.lost++; }
+    try { got.here.push(await this.app.bring(code, guest ? { guest: guest.of } : {})); } catch { got.lost++; }
   }
 
   // The number was right, and codes come from there.
@@ -642,9 +642,12 @@ export class SignIn {
     const had = Array.isArray(c.link.saved?.lets) ? c.link.saved.lets : [];
     c.link.note({ lets: [...new Set([...had, ...some.map(came)])].filter((x) => Date.now() - x.split(" ")[0] < KEPT_MS) });
   }
-  // Those that nobody has seen here yet. A phone that another one has let in is in `met` with that one's name, once the list of phones is here.
+  // Those that nobody has seen here yet, and that are still let in. A phone that another one has let in is in `met`, with that one's name.
   unseen() {
-    return this.app.computers().flatMap((c) => c.letIns.filter((x) => !c.link.saved?.lets?.includes(came(x)) && (x.kind !== "phone" || (this.app.known(c)?.all && !this.app.known(c).phones.some((y) => y.name === x.name && (y.by || y.me))))).map((x) => ({ ...x, c, one: x })));
+    return this.app.computers().flatMap((c) => {
+      const known = this.app.known(c), there = (x) => (x.kind === "guest" ? known?.guests?.some((y) => y.user === x.name) : known?.all && known.phones.some((y) => y.name === x.name && !y.by && !y.me));
+      return c.letIns.filter((x) => !c.link.saved?.lets?.includes(came(x)) && there(x)).map((x) => ({ ...x, c, one: x }));
+    });
   }
 
   // They have looked at it, or say that they know.
@@ -661,7 +664,7 @@ export class SignIn {
     for (const x of this.met) same.set(`${x.name}\0${x.by}`, [...(same.get(`${x.name}\0${x.by}`) || []), x]);
     const all = [...same.values()], line = (text, known, look) => el("div", { class: "why" }, el("p", {}, text), look && el("button", { class: "btn", type: "button", onclick: look }, "Look"), el("button", { class: "icon-btn", type: "button", "aria-label": "OK", onclick: known }, icon("cross")));
     const others = this.unseen(), known = ({ c, one }) => { this.looked(c, [one]); this.tell(); };
-    const says = { guest: () => " was let in as a guest", own: () => " became a phone of your own", phone: () => " was let in at the computer" };
+    const says = { guest: () => " was let in as a guest", own: () => " was let in as a phone of your own", phone: () => " was let in at the computer" };
     this.news.hidden = $("tabs").hidden || !(this.came || all.length || others.length);
     renew(this.news, JSON.stringify([this.came && plain(this.came), all.map((which) => which.map((x) => [x.id, x.c.place])), others.map((x) => [x.kind, x.name, x.at, x.c.place])]), () => [others.map((x) => line([b(brief(x.name, NAME)), `${(says[x.kind] || says.phone)()} ${dayAndTime(x.at)}, on ${this.called([x.c])}.`], () => known(x), () => { known(x); this.app.look(x.c, x.kind === "guest" ? { guest: x.name } : { phone: x.name }); })), this.came && line(this.came, () => { this.came = null; this.tell(); }), all.map((which) => {
       const [{ c, id, name, by, at }] = which;

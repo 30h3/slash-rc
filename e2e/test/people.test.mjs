@@ -100,7 +100,8 @@ function mod(x, does = () => ({}), menu = MENU) {
 }
 
 test("a session is shared from its own top: with somebody new by user name and number, who then watches and suggests, and what they suggest goes out only from here", async () => {
-  const x = await session(), a = await owner(x), { taken } = x;
+  const x = await session(), a = await owner(x), { taken } = x, tablet = await phone("computer");
+  await w.pair(tablet);
   await a.waitForSelector("#share:not([hidden])");
   await a.click("#share");
   await hears(a, "#share-it .further", /sign in to slash-rc Cloud/);
@@ -116,6 +117,13 @@ test("a session is shared from its own top: with somebody new by user name and n
   const b = await people(BOB);
   await letIn(a, b);
   await hears(a, "#people-h", "bob is in", 30e3);
+  const line = /^bob was let in as a guest at .*, on workbench\.$/, news = () => tablet.locator(".news .why p").allInnerTexts();
+  await hears(tablet, ".news .why p", line);
+  await tablet.click('.news button[aria-label="OK"]');
+  await tablet.reload();
+  await live(tablet);
+  await sleep(500);
+  assert.deepEqual(await news(), [], "each is said once");
   await guest(b);
   await hears(b, "#v-list", /Nothing is shared with you right now When ada shares a session, it shows up here\./);
 

@@ -191,7 +191,9 @@ test("a phone lets in another one, on each computer that it manages. What is mis
 
   const line = /^iPhone web was let in by Android phone at .*, on workbench\.$/;
   await until(async () => line.test((await news(mac))[0]), "the news");
-  assert.deepEqual(await news(p), [], "whoever has let it in knows");
+  const [told, ...rest] = await news(p);
+  assert.match(told, /^Mac was let in as a phone of your own at .*, on workbench\.$/, "that one came in at the computer");
+  assert.deepEqual(rest, [], "whoever has let it in knows");
   await mac.reload();
   await live(mac);
   await until(async () => line.test((await news(mac))[0]), "the same after a reload");
@@ -418,7 +420,7 @@ test("signing out unpairs nothing. Without a connection it is said that the acco
   await w.daemon.session("retries", { scope: "cloud", lines: LINES, title: "Retries" });
   const p = await paired(await phone()), mine = "#v-connections .account:visible";
   await github(p, mine);
-  await hears(p, mine, "Your account Signed in as sam (GitHub). Signing out here unpairs nothing, and your computers stay in the account. Your account's page Sign out");
+  await hears(p, mine, "Your account People Share sessions with somebody, or watch theirs Signed in as sam (GitHub). Signing out here unpairs nothing, and your computers stay in the account. Your account's page Sign out");
   assert.deepEqual([await hash(p), await p.getAttribute(`${mine} a.btn`, "href")], ["#/connections", accounts().url]);
   accounts().away = true;
   await p.click(`${mine} button:has-text("Sign out")`);
