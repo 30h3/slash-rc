@@ -14,7 +14,7 @@ import { chromium, webkit } from "playwright";
 import { tempDir } from "../../test/support/home.mjs";
 import { build } from "../../accounts/build.mjs";
 import * as pages from "../../accounts/src/pages.mjs";
-import { DAY, SITE, service } from "../../accounts/test/support.mjs";
+import { DAY, SITE, known, service } from "../../accounts/test/support.mjs";
 import { wordsOf } from "../../lib/cloud/names.mjs";
 import { ENGINE, RESULTS, overflow } from "../support.mjs";
 
@@ -191,18 +191,51 @@ test("all of it can be done with the keyboard, and one sees where one is", async
   await me.done();
 });
 
+test("two people pick their names, connect, and one ends it, with the keyboard alone", async () => {
+  const me = await person(), key = me.page.keyboard, { page } = me;
+  await me.open("/");
+  await me.signIn();
+  await me.press("Pick a user name", "link");
+  await page.getByLabel("User name").focus();
+  await key.type("a b"); await key.press("Enter");
+  await page.getByText("It takes 3 to 20 letters").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), "handle", "one goes on right in the field");
+  assert.equal(await page.getByLabel("User name").inputValue(), "a b");
+  await page.getByLabel("User name").fill("Ada"); await key.press("Enter");
+  await page.getByText("@ada", { exact: true }).waitFor();
+  const bob = await known(s, "bob", 7);
+  await page.getByLabel("Their user name").focus();
+  await key.type("bob"); await key.press("Enter");
+  await page.getByRole("button", { name: "Take back what you asked @bob" }).waitFor();
+  assert.equal(await bob.about("accept", "ada"), "done");
+  await page.reload();
+  const row = page.locator("details", { hasText: "@bob" }).locator("summary");
+  await row.focus(); await key.press("Enter");
+  await page.getByRole("button", { name: "End it with @bob" }).focus();
+  await key.press("Enter");
+  await page.getByText("Nobody yet.").waitFor();
+  assert.deepEqual((await bob.people()).people, []);
+  await me.done();
+});
+
 // ---------- every page at every width ----------
 
 const today = Math.floor(Date.UTC(2026, 11, 28) / 1000 / DAY), set = { site: SITE, providers: ["github"], news: "" };
 const mine = { by: "github", who: "583231", name: "octocat", ticket: "4071-5529-8013-3366-2094", since: today - 41, last: today, until: null, today };
 const computers = [{ key: "a", words: "amber falcon", since: today - 41, last: today }, { key: "b", words: "evergreen accordion", since: today - 9, last: today - 1 }];
 const signins = [{ what: "web", since: today, last: today, here: 1 }, { what: "ios", since: today - 41, last: today }];
+const one = (name, ago) => ({ id: name, name, since: today - ago });
+const around = { handle: "ada", named: today - 40, people: [one("bob", 30), one("carol-from-work", 2)], asks: [one("dave", 0)], asked: [one("eve-2", 12)], blocked: [one("mallory", 9)] };
 Object.assign(samples, {
   "signed-out": pages.signedOut(set), "add-signed-out": pages.addSignedOut(set, { ask: "x" }), "both-ways-in": pages.signedOut({ ...set, providers: ["github", "apple"] }),
   add: pages.add(set, { ask: "x", words: "amber falcon", ...mine }), "add-long": pages.add(set, { ask: "x", words: "evergreen accordion", ...mine, name: "w".repeat(39) }),
   added: pages.added(set, { words: "evergreen accordion" }), "not-added": pages.notAdded(set), "still-in": pages.stillIn(set, { words: "evergreen accordion" }), taken: pages.taken(set), "run-out": pages.runOut(set), full: pages.full(set, { most: 20 }),
   account: pages.account(set, { ...mine, computers, signins }), "account-new": pages.account(set, { ...mine, since: today, computers: [], signins: signins.slice(0, 1) }),
   "account-long": pages.account({ ...set, news: "The terms changed on February 1, 2027." }, { ...mine, name: "w".repeat(39), until: today + 76, computers: Array.from({ length: 20 }, (_, i) => ({ key: String(i), words: "evergreen accordion", since: today - 200, last: today - 100 })), signins }),
+  "account-people": pages.account(set, { ...mine, ...around, computers, signins }), "account-people-long": pages.account(set, { ...mine, ...around, handle: "w".repeat(20), named: today, people: [one("w".repeat(20), 200)], asks: [one("m".repeat(20), 3)], computers, signins }),
+  name: pages.name(set, { handle: null, to: "/account" }), "name-taken": pages.name(set, { handle: "ada", to: "/account", typed: "w".repeat(20), no: "taken" }), "name-bad": pages.name(set, { handle: null, to: "/account", typed: "a b", no: "bad" }),
+  "name-soon": pages.name(set, { handle: "w".repeat(20), to: "/account", next: today + 6 }), "not-asked": pages.notAsked(set, { typed: "a b", no: "bad" }), "not-asked-many": pages.notAsked(set, { typed: "bob", no: "many", of: "asked" }), "not-asked-nameless": pages.notAsked(set, { typed: "bob", no: "handle" }),
+  "add-named": pages.add(set, { ask: "x", words: "amber falcon", ...mine, handle: "ada" }),
   delete: pages.remove(set), deleted: pages.removed(set), ...Object.fromEntries(["declined", "away", "late", "often", "ours", "foreign", "nothing"].map((kind) => [kind, pages.trouble(set, kind)])),
 });
 const SIZES = [[320, 568], [390, 844], [768, 1024], [844, 390], [1024, 768], [1440, 900], [1920, 1080], [640, 400]];
