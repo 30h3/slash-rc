@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { call } from "../../lib/local.mjs";
 import { P } from "../../lib/paths.mjs";
 
 export const app = "Antigravity";
@@ -45,8 +46,17 @@ export function install() {
   ];
 }
 
-export function uninstall() {
+// Whether an agy that is open is at work in a shared session, or has a refusal that holds (main.mjs). Without the plugin it would go on, and in
+// `always-proceed` it would do what nobody has allowed.
+async function needed() {
+  const runs = (pid) => { try { return process.kill(Number(pid), 0); } catch { return false; } }; // somebody else's isn't that agy
+  const { sessions } = await call("GET", "/local/status").catch(() => ({ sessions: [] })), dir = path.join(P.home, "refused"), marks = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  return sessions.some((s) => s.harness.id === "antigravity" && s.online && s.state !== "idle") || marks.some((f) => runs(Number.parseInt(fs.readFileSync(path.join(dir, f), "utf8"), 10)));
+}
+
+export async function uninstall() {
   const gone = LINKS.filter(ours);
+  if (gone.length && (await needed())) throw new Error("Antigravity CLI is still at work in a session that is shared, or has just refused a step. Let it finish and write the next prompt there, or close agy. Then try again. Nothing was changed.");
   if (!gone.length) return ["Antigravity CLI has no /slash-rc from here. Nothing was changed."];
   for (const { at } of gone) {
     fs.unlinkSync(at);
