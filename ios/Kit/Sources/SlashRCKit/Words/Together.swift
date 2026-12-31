@@ -68,7 +68,7 @@ extension Conversation {
   public var talk: [Item] {
     var others = orders.map { ($0.at, Item.order($0)) }
     if isGuest {
-      others += suggestions.map { ($0.at, .suggestion($0)) }
+      others += untold.map { ($0.at, .suggestion($0)) }
       others += copy.inOrder.filter { $0.kind == .ask }.map { ($0.at ?? $0.json["created"].time ?? .now, .asked($0)) }
     }
     guard !others.isEmpty else { return items }
@@ -80,6 +80,18 @@ extension Conversation {
       all.append(item)
     }
     return all + rest.map(\.1)
+  }
+
+  /// A guest's own suggestions, but for those that were sent and stand in the conversation as messages: each is there once. The same words can have been
+  /// suggested twice, so a message takes the place of one of them, and never of one that is newer than it is.
+  private var untold: [Suggestion] {
+    var told = items.compactMap { if case .said(let r) = $0, r.kind == .user, r.isMine { r } else { nil } }
+    func same(_ a: String, _ b: String) -> Bool { a.trimmingCharacters(in: .whitespacesAndNewlines) == b.trimmingCharacters(in: .whitespacesAndNewlines) }
+    return suggestions.filter { one in
+      guard one.state == .sent, let i = told.firstIndex(where: { same($0.text, one.text) && ($0.at ?? .now) > one.at - 1 }) else { return true } // a tool may write down whole seconds
+      told.remove(at: i)
+      return false
+    }
   }
 }
 
@@ -101,8 +113,12 @@ extension Record {
   /// Who wrote it, for the owner's phones and for whoever watches.
   public func origin(for shared: Session.Shared?) -> String {
     guard let shared else { return author.map { "\($0), sent on by you" } ?? origin }
-    return author ?? (via == "peer" ? origin : shared.owner)
+    guard let author else { return via == "peer" ? origin : shared.owner }
+    return "\(isMine ? "you" : author), sent on by \(shared.owner)"
   }
+
+  /// For a guest: whether it is what they suggested. What another guest wrote has "somebody else" there, which nobody's user name can be.
+  var isMine: Bool { author != nil && author != "somebody else" }
 }
 
 extension Suggestion {

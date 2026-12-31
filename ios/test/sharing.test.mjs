@@ -106,7 +106,7 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await h.tap("Suggest");
     await h.sees(/Waiting for ben/);
     await shots("12-suggested");
-    await h.sees(/ben sent it/, 20e3);
+    await h.sees(/you, sent on by ben/, 20e3); // in place of the card
     await h.tap(MENU);
     await text("From the beginning").catch(() => {});
     await shots("13-guest-menu");

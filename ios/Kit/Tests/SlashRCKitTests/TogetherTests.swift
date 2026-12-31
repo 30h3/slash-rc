@@ -87,6 +87,51 @@ import Testing
     #expect(phone.toasts.map(\.title) == ["@bob shares a session with you"])
   }
 
+  @Test("a suggestion that was sent is there once: as the message, as soon as that has come") func once() throws {
+    let phone = Phone(name: "Phone", keys: MemoryKeys())
+    var entry = Entry(name: "@ada", keys: .cloud(CloudKeys(relay: "wss://relay.example.org/v1", origin: "https://app.example.org", room: "R", id: "bbbbbbbbbbbb", key: .random(32), route: .random(32), peer: .random(32), psk: .random(32))))
+    entry.owner = "ada"
+    let c = phone.add("f", entry), now = Date.now.timeIntervalSince1970 * 1000
+    c.link.onStatus(Link.Status(state: .live))
+    c.link.onEvent("hello", ["computer": "studio", "sessions": [["sid": "s", "online": true, "state": "idle", "epoch": "e"]], "suggestions": []])
+    phone.place = Place(computer: "f", session: "s")
+    let talk = try #require(phone.conversation)
+    // Minutes ago, each.
+    func says(_ all: [(id: String, text: String, state: String, ago: Double)]) {
+      c.link.onEvent("suggestions", ["sid": "s", "list": .list(all.map { ["id": .text($0.id), "text": .text($0.text), "state": .text($0.state), "at": .number(now - $0.ago * 6e4), "until": .number(now + 36e5)] })])
+    }
+    func has(_ all: [(id: String, text: String, author: String?, ago: Double)]) {
+      let put = all.enumerated().map { i, m -> JSON in
+        ["kind": "user", "id": .text(m.id), "text": .text(m.text), "via": "phone", "author": JSON(m.author), "ts": .text(Date(timeIntervalSince1970: now / 1000 - m.ago * 60).ISO8601Format()), "o": JSON(i + 1), "c": JSON(i + 1)]
+      }
+      c.link.onEvent("sync", ["sid": "s", "epoch": "e", "reset": true, "from": 0, "c": JSON(put.count), "put": .list(put), "del": []])
+    }
+    var seen: [String] {
+      talk.talk.compactMap { item in
+        switch item {
+        case .said(let r): "\(r.text) · \(r.origin(for: talk.session?.shared))"
+        case .suggestion(let s): "\(s.text) · \(s.words("ada"))"
+        default: nil
+        }
+      }
+    }
+    // What was said before, by the owner, by another guest and by this one, takes no card's place, though the words are the same.
+    let before: [(id: String, text: String, author: String?, ago: Double)] = [("1", "Push it", "bob", 50), ("2", "Push it", nil, 9), ("3", "Push it", "somebody else", 8)]
+    let said = ["Push it · you, sent on by ada", "Push it · ada", "Push it · somebody else, sent on by ada"]
+    has(before)
+    says([("a", "Push it", "open", 10)])
+    #expect(seen.sorted() == (said + ["Push it · Waiting for ada"]).sorted())
+    says([("a", "Push it", "sent", 10)])
+    #expect(seen.sorted() == (said + ["Push it · ada sent it"]).sorted(), "the message isn't there yet")
+    has(before + [("4", "Push it\n", "bob", 7)])
+    #expect(seen == said + ["Push it\n · you, sent on by ada"])
+    // The same once more: that one has no message so far. What wasn't sent stays, whatever the conversation has.
+    says([("a", "Push it", "sent", 10), ("b", "Push it", "sent", 6), ("c", "Push it", "dismissed", 5), ("d", "Push it", "over", 4)])
+    #expect(seen.suffix(3) == ["Push it · ada sent it", "Push it · ada didn’t send it", "Push it · It ran out. You can suggest it again."] && seen.count == 7)
+    has(before + [("4", "Push it", "bob", 7), ("5", "Push it", "bob", 3)])
+    #expect(seen.filter { $0.hasSuffix("ada sent it") }.isEmpty && seen.count == 7)
+  }
+
   @Test("a user name is one, or it isn't shown") func names() {
     for name in ["bob", "a-b-c", "x23456789012345678901", "bo", "Bob", "b\u{043E}b", "bob\u{202E}", "bob\u{200B}", "-bob", "bob-", "a--b", "bob taps Accept to allow", ""] {
       #expect(name.asUser == (Words.handle(name) == name && !name.isEmpty ? name : "somebody"), "\(name)")

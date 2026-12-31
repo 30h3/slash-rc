@@ -169,7 +169,8 @@ import Testing
     c.draft = "Is there a train?"
     await c.send()
     #expect(try await until("it to wait") { c.suggestions.first }.words("ben") == "Waiting for ben")
-    #expect(try await user(c, "Is there a train?").origin(for: c.session?.shared) == "you")
+    #expect(try await user(c, "Is there a train?").origin(for: c.session?.shared) == "you, sent on by ben")
+    #expect(!c.talk.contains { if case .suggestion = $0 { true } else { false } }, "the message is in its place")
     #expect(!phone.rows.contains { $0.session.id == "trip" })
   }
 
