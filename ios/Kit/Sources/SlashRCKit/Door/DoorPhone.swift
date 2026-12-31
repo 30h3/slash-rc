@@ -46,6 +46,7 @@ package final class DoorPhone {
 
   private let post: DoorPost
   private let name: String
+  private let guest: DoorGuest?
   private var outside: DoorOutside { post.outside }
 
   // About the one door that this phone stands at.
@@ -60,7 +61,8 @@ package final class DoorPhone {
   private var looked = 0 // when this phone last had an answer about its door
   private var isPast = false // the number was typed while it was asleep, and there they were told to type the one that it shows next
 
-  package init(_ outside: DoorOutside, name: String) { (post, self.name) = (DoorPost(outside), name.atDoor) }
+  /// `guest`: it waits at somebody else's door, as their guest.
+  package init(_ outside: DoorOutside, name: String, guest: DoorGuest? = nil) { (post, self.name, self.guest) = (DoorPost(outside), name.atDoor, guest) }
 
   /// The app is back on the screen.
   package func wake() { post.hurry() }
@@ -98,7 +100,15 @@ package final class DoorPhone {
     let ends = outside.now() + Self.good
     door = outside.random(16).b64u
     (number, visits, say, right, got, isPast, have) = (DoorRun.number(outside.random), [], [], nil, In(), false, [:])
-    _ = try await post.ask("doors") { ["door": .text(door)] }
+    do {
+      _ = try await post.ask("doors") {
+        let own: JSON = ["door": .text(door)]
+        return guest.map { own.with("of", .text($0.of)).with("as", .text($0.who)) } ?? own
+      }
+    } catch let e as LinkError where guest != nil && (e.code == "handle" || e.code == "person") {
+      door = "" // so it doesn't wait there
+      throw no(e.code == "handle" ? "renamed" : "stranger")
+    }
     looked = outside.now()
     onNumber(number)
     while true {
@@ -188,8 +198,8 @@ package final class DoorPhone {
     var new = Visit(id: visit, isOld: isOld)
     if right == nil {
       if visits.isEmpty, !outside.keep(["numbers": JSON(row + 1), "at": JSON(outside.now())]) { throw no("disk") }
-      if let said = Bytes(b64u: text), said.count == 33, said[0] == 1 {
-        var run = try DoorRun(.door, number: number, host: outside.host, door: door, visit: id, secret: outside.random(32))
+      if let said = Bytes(b64u: text), said.count == 33, said[0] == DoorRun.first(guest) {
+        var run = try DoorRun(.door, number: number, host: outside.host, door: door, visit: id, guest: guest, secret: outside.random(32))
         if (try? run.meet(Bytes(said[1...]))) != nil {
           say.append((visit, run.point + run.tag + (try run.seal(["k": "name", "name": .text(name)]))))
           (new.run, new.answered) = (run, outside.now())
@@ -247,6 +257,6 @@ package final class DoorPhone {
   }
 
   private func no(_ code: String) -> LinkError {
-    Words.atDoor("phone", code, account: outside.account, ["from": .text(got.from), "missing": .list(got.missing.map { .text($0) })])
+    outside.no("phone", code, guest, ["from": .text(got.from), "missing": .list(got.missing.map { .text($0) })])
   }
 }

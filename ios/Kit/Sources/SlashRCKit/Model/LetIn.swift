@@ -93,7 +93,7 @@ public final class LetIn {
     defer { (self.end, trouble) = (nil, nil) }
     var given: Set<String> = [], refused: [String: Refusal] = [:], name = "", failure: (any Error)?
     do {
-      _ = try await end.letIn(number) { [self] theirs, more in
+      _ = try await end.letIn(number) { [self] theirs, _, more in
         name = theirs
         state = .giving(to: name)
         more([], reach?.away ?? [])

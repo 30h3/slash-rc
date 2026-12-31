@@ -7,6 +7,15 @@ import Testing
 /// checked with.
 private let door = try! JSON(Bytes(Data(contentsOf: root.appending(path: "test/fixtures/door-vectors.json"))))
 
+/// The same at a guest's door, where each end also has the user names of the two.
+private let guests = try! JSON(Bytes(Data(contentsOf: root.appending(path: "test/fixtures/guest-door-vectors.json"))))
+@MainActor private func guest(_ end: JSON) -> DoorGuest? {
+  guard !end["guest"].isNull else { return nil }
+  let two = DoorGuest(of: end["guest"]["of"].text!, as: end["guest"]["as"].text!)
+  #expect(two != nil)
+  return two
+}
+
 private func id(_ v: JSON, _ name: String) throws -> Bytes { try #require(DoorRun.place(v[name].text)) }
 
 @Test(arguments: door["numbers"].list) func `each number at the door is as likely as any other`(v: JSON) {
@@ -26,11 +35,13 @@ private func id(_ v: JSON, _ name: String) throws -> Bytes { try #require(DoorRu
   #expect(DoorRun.start(from: text).hex == v["G"].text)
 }
 
-@Test(arguments: door["conversations"].list) func `both ends say what the paper has, text by text`(v: JSON) throws {
+@MainActor @Test(arguments: door["conversations"].list + guests["conversations"].list) func `both ends say what the paper has, text by text`(v: JSON) throws {
   let (device, phone, host) = (v["device"], v["phone"], v["host"].text!), (door, visit) = (try id(v, "door"), try id(v, "visit")), isRight = v["right"].bool!
-  var a = try DoorRun(.visit, number: device["number"].text!, host: host, door: door, visit: visit, secret: Bytes(hex: device["a"].text))
-  var b = try DoorRun(.door, number: phone["number"].text!, host: host, door: door, visit: visit, secret: Bytes(hex: phone["b"].text))
-  #expect(DoorRun.text(number: device["number"].text!, host: host, sid: door + visit).hex == device["text"].text)
+  let (comes, waits) = (guest(device), guest(phone))
+  var a = try DoorRun(.visit, number: device["number"].text!, host: host, door: door, visit: visit, guest: comes, secret: Bytes(hex: device["a"].text))
+  var b = try DoorRun(.door, number: phone["number"].text!, host: host, door: door, visit: visit, guest: waits, secret: Bytes(hex: phone["b"].text))
+  #expect(DoorRun.text(number: device["number"].text!, host: host, sid: door + visit, comes).hex == device["text"].text)
+  #expect(DoorRun.text(number: phone["number"].text!, host: host, sid: door + visit, waits).hex == phone["text"].text)
   #expect([a.point.hex, b.point.hex] == [device["Ya"].text, phone["Yb"].text])
   try a.meet(b.point)
   try b.meet(a.point)
@@ -38,7 +49,7 @@ private func id(_ v: JSON, _ name: String) throws -> Bytes { try #require(DoorRu
   #expect([a.isRight(b.tag), b.isRight(a.tag)] == [isRight, isRight])
   for text in v["texts"].list {
     let json = try text["json"].text.map { try JSON(Bytes($0.utf8)) }, (n, isDevice) = (text["n"].int!, text["by"] == "device")
-    let said = try isDevice ? (n == 0 ? [1] + a.point : (n == 1 ? a.tag : []) + a.seal(json!)) : (n == 0 ? b.point + b.tag : []) + b.seal(json!)
+    let said = try isDevice ? (n == 0 ? [DoorRun.first(comes)] + a.point : (n == 1 ? a.tag : []) + a.seal(json!)) : (n == 0 ? b.point + b.tag : []) + b.seal(json!)
     #expect(said.b64u == text["text"].text, "\(text["by"].text!) \(n)")
     // What the other one makes of it, which is nothing if it has another number.
     guard let json else { continue }
@@ -46,6 +57,30 @@ private func id(_ v: JSON, _ name: String) throws -> Bytes { try #require(DoorRu
     let heard: JSON? = try? isDevice ? b.open(sealed) : a.open(sealed), expected: JSON? = isRight ? json : .none
     #expect(heard == expected, "\(text["by"].text!) \(n)")
   }
+}
+
+/// Whoever takes one kind of door for the other: the phone doesn't answer that text, and if somebody has changed its first byte on the way, nothing fits.
+@MainActor @Test(arguments: guests["mixed"].list) func `one end at a guest's door and the other at an own one never understand each other`(v: JSON) throws {
+  let (device, phone, host) = (v["device"], v["phone"], v["host"].text!), (door, visit) = (try id(v, "door"), try id(v, "visit")), (comes, waits) = (guest(v["device"]), guest(v["phone"]))
+  #expect((comes == nil) != (waits == nil))
+  var a = try DoorRun(.visit, number: device["number"].text!, host: host, door: door, visit: visit, guest: comes, secret: Bytes(hex: device["a"].text))
+  var b = try DoorRun(.door, number: phone["number"].text!, host: host, door: door, visit: visit, guest: waits, secret: Bytes(hex: phone["b"].text))
+  #expect(DoorRun.text(number: device["number"].text!, host: host, sid: door + visit, comes).hex == device["text"].text)
+  #expect(DoorRun.text(number: phone["number"].text!, host: host, sid: door + visit, waits).hex == phone["text"].text)
+  #expect([a.point.hex, b.point.hex] == [device["Ya"].text, phone["Yb"].text])
+  let first = [DoorRun.first(comes)] + a.point
+  #expect(first.b64u == v["first"].text)
+  #expect(first[0] != DoorRun.first(waits), "so the phone says nothing to it")
+  try a.meet(b.point)
+  try b.meet(a.point)
+  #expect([a.tag.hex, b.tag.hex] == [device["Ta"].text, phone["Tb"].text])
+  #expect([a.isRight(b.tag), b.isRight(a.tag)] == [false, false])
+}
+
+@MainActor @Test func `the two at a guest's door have user names as they go over the wire`() {
+  for (of, who) in [("", "bob"), ("ada", ""), ("Ada", "bob"), ("@ada", "bob"), ("ada", "b\0b"), ("ada", "bo"), ("ada", "bob ")] { #expect(DoorGuest(of: of, as: who) == nil, "\(of) \(who)") }
+  #expect(DoorGuest(of: "ada", as: "bob-2") != nil)
+  #expect([" @Ada ", "bob--2", "-bob", "ab", String(repeating: "a", count: 21), "Zoë"].map(Words.handle) == ["ada", "", "", "", "", ""])
 }
 
 @Test func `a half that would give away the key ends the run`() throws {

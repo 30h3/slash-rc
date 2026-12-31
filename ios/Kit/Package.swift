@@ -7,7 +7,7 @@ let package = Package(
   products: [.library(name: "SlashRCKit", targets: ["SlashRCKit"])],
   targets: [
     // Web/ holds copies of the web app's own files, and `npm test` compares them: what a card says has one source.
-    .target(name: "SlashRCKit", resources: ["plain.js", "words.js", "names.js", "encode.js", "markdown.js", "marked.js", "LICENSE-marked.txt"].map { .copy("Web/\($0)") }),
+    .target(name: "SlashRCKit", resources: ["plain.js", "words.js", "names.js", "guest.js", "encode.js", "markdown.js", "marked.js", "LICENSE-marked.txt"].map { .copy("Web/\($0)") }),
     .executableTarget(name: "rc-phone", dependencies: ["SlashRCKit"], swiftSettings: [.defaultIsolation(MainActor.self)]),
     .testTarget(name: "SlashRCKitTests", dependencies: ["SlashRCKit"]),
   ]

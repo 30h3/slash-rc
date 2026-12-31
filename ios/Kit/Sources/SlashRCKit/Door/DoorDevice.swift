@@ -5,6 +5,8 @@ import Foundation
 ///
 /// Whoever else is signed in to this account can wait at a door of their own for numbers to be typed. So a number is tried once, at three doors at most,
 /// and whoever stands there has one answer.
+///
+/// A guest's number is tried at that guest's door and nowhere else, and only if somebody has said whose it is. Nor is any other one ever tried there.
 @MainActor
 package final class DoorDevice {
   static let doors = 3
@@ -15,8 +17,9 @@ package final class DoorDevice {
   static let patience = 15000 // how long the phone has to say how many codes it got
   static let marks = [1500, 5500, 11500, 20000] // after which codes go out. Whoever makes them has until the last one
 
-  /// Makes the codes for a phone that is called `name`. Each goes to `more` as soon as it is there, and so do the names of computers that can't be reached.
-  package typealias Give = @MainActor (_ name: String, _ more: @escaping @MainActor (_ codes: [String], _ missing: [String]) -> Void) async throws -> Void
+  /// Makes the codes for a phone that is called `name`. `person`: at a guest's door, what the service calls the connection of the two. Only codes for a guest may be
+  /// made then: what a code lets its phone do is settled where it is made. Each goes to `more` as soon as it is there, and so do the names of computers that can't be reached.
+  package typealias Give = @MainActor (_ name: String, _ person: String?, _ more: @escaping @MainActor (_ codes: [String], _ missing: [String]) -> Void) async throws -> Void
 
   private struct Visit {
     enum Stand { case waits, right, wrong, gone, full }
@@ -24,6 +27,7 @@ package final class DoorDevice {
     var run: DoorRun
     var stands = Stand.waits
     var name = ""
+    var person: String?
     var isAnswered: Bool { stands == .right || stands == .wrong }
   }
 
@@ -45,10 +49,11 @@ package final class DoorDevice {
 
   private let post: DoorPost
   private let from: String
+  private let guest: DoorGuest?
   private var outside: DoorOutside { post.outside }
   private var visits: [Visit] = []
 
-  package init(_ outside: DoorOutside, from: String) { (post, self.from) = (DoorPost(outside), from.atDoor) }
+  package init(_ outside: DoorOutside, from: String, guest: DoorGuest? = nil) { (post, self.from, self.guest) = (DoorPost(outside), from.atDoor, guest) }
 
   /// The app is back on the screen.
   package func wake() { post.hurry() }
@@ -68,14 +73,14 @@ package final class DoorDevice {
   // MARK: Who shows it
 
   private func finds(_ number: String) async throws -> Visit {
-    var doors: [String] = []
-    for door in try await post.ask("look", until: outside.now() + Self.patience, { [:] })["doors"].list.compactMap(\.text) where DoorRun.place(door) != nil && !doors.contains(door) { doors.append(door) }
-    visits = try doors.prefix(Self.doors).map { door in
+    let doors = doors(in: try await post.ask("look", until: outside.now() + Self.patience) { [:] })
+    guard let doors else { throw no("renamed") }
+    visits = try doors.map { door, person in
       let id = outside.random(16)
-      return Visit(door: door, id: id.b64u, run: try DoorRun(.visit, number: number, host: outside.host, door: DoorRun.place(door)!, visit: id, secret: outside.random(32)))
+      return Visit(door: door, id: id.b64u, run: try DoorRun(.visit, number: number, host: outside.host, door: DoorRun.place(door)!, visit: id, guest: guest, secret: outside.random(32)), person: person)
     }
     guard !visits.isEmpty else { throw no("none") }
-    var say: [JSON] = visits.map { [.text($0.door), .text($0.id), 0, .text(([1] + $0.run.point).b64u)] }, ends = outside.now() + Self.answers
+    var say: [JSON] = visits.map { [.text($0.door), .text($0.id), 0, .text(([DoorRun.first(guest)] + $0.run.point).b64u)] }, ends = outside.now() + Self.answers
     while visits.contains(where: { $0.stands == .waits }), visits.count(where: { $0.stands == .right }) < 2 {
       var asked = 0, wait = 0
       let answer = try await post.ask("visits", until: ends) {
@@ -104,6 +109,17 @@ package final class DoorDevice {
     throw no(stands.contains(.waits) ? "silent" : stands.contains(.full) ? "full" : stands.contains(.wrong) ? "wrong" : "gone", ["others": .bool(stands.contains(.wrong))])
   }
 
+  /// Where the number is tried. Of a guest there is one door. Nil if this account has another user name than its person has seen.
+  private func doors(in said: JSON) -> [(String, person: String?)]? {
+    if let guest {
+      guard said["handle"].text == guest.of else { return nil }
+      return said["guests"].list.map(\.list).filter { $0.count > 2 && DoorRun.place($0[0].text) != nil && $0[1].text == guest.who }.prefix(1).map { ($0[0].text!, $0[2].text ?? "") }
+    }
+    var doors: [String] = []
+    for door in said["doors"].list.compactMap(\.text) where DoorRun.place(door) != nil && !doors.contains(door) { doors.append(door) }
+    return doors.prefix(Self.doors).map { ($0, nil) }
+  }
+
   /// A phone's one answer. What is behind the tag is opened only if that is right.
   private func hears(_ text: String, at i: Int) throws {
     let said = Bytes(b64u: text) ?? []
@@ -130,7 +146,7 @@ package final class DoorDevice {
       return .list(gifts.codes.dropFirst(passed).map { .text($0) })
     }
     let giving = Task { [post] in
-      do { try await give(one.name, gifts.add) } catch { gifts.failure = error }
+      do { try await give(one.name, one.person, gifts.add) } catch { gifts.failure = error }
       gifts.isAll = true
       post.hurry()
     }
@@ -190,5 +206,5 @@ package final class DoorDevice {
   }
   private func keep(_ tried: [(number: String, at: Int)]) -> Bool { outside.keep(["tried": .list(tried.map { [.text($0.number), JSON($0.at)] })]) }
 
-  private func no(_ code: String, _ about: JSON = [:]) -> LinkError { Words.atDoor("device", code, account: outside.account, about) }
+  private func no(_ code: String, _ about: JSON = [:]) -> LinkError { outside.no("device", code, guest, about) }
 }

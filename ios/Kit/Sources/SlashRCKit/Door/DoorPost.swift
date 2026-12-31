@@ -23,6 +23,11 @@ package struct DoorOutside {
   ) {
     (self.host, self.account, self.ask, self.kept, self.keep, self.now, self.sleep, self.random) = (host, account, ask, kept, keep, now, sleep, random)
   }
+
+  /// Why nobody is let in, in words. `end`: the "phone", or the "device" that its number was typed on.
+  func no(_ end: String, _ code: String, _ guest: DoorGuest?, _ about: JSON) -> LinkError {
+    guest.map { Words.atGuestDoor(end, code, $0, account: account, about) } ?? Words.atDoor(end, code, account: account, about)
+  }
 }
 
 /// How one end at the door gets its requests to the account service: each until there is an answer. A text says how many came before it, so whoever
