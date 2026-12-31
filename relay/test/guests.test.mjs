@@ -182,6 +182,11 @@ test("at the real door: the person says whose number it is, and lets in a guest.
   const said = await typed(`confirm @Bob ${number}`);
   assert.match(said, /^Let in as a guest: @bob\. They see nothing yet: share a session with them/);
   assert.equal(await bob.ends, "in");
+  // What this computer is called, they hear with the first session that is shared with them, and not before.
+  const { computer } = await asks(tablet, "GET", "/api/connections");
+  assert.ok(computer);
+  assert.deepEqual([bob.from, bob.p.link.computer], ["@ada", "@ada"]);
+  assert.ok(!JSON.stringify([bob.p.events, await asks(bob.p, "GET", "/api/state")]).includes(JSON.stringify(computer)));
   const { guests, devices, cloud } = await status(), { id } = (await asks(tablet, "GET", "/api/connections")).guests[0];
   assert.deepEqual([guests.map((g) => g.user), devices.map((x) => x.name), cloud.account.whose], [["bob"], ["Tablet"], "octocat (GitHub, @ada)"]);
   assert.equal(bob.p.events.findLast((x) => x.e === "hello").d.guest, true);

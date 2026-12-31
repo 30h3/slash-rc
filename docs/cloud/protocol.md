@@ -56,7 +56,7 @@ forwards **binary** frames unchanged, in both directions, until either side clos
 | 4404 | unavailable: the computer isn't connected **or** doesn't accept this key. One answer for both, on purpose |
 | 4408 | too slow |
 | 4409 | replaced by a newer connection |
-| 4429 | over a limit |
+| 4429 | over a limit. For a phone the reason in the close frame says which: `day`, the computer's amount for the day is used up, until midnight UTC, or `calls`, it has called too often. Only one that the computer lets in gets that far. Older relays give no reason |
 | 4430 | as many computers as one invite, or in mode `open` one network, may have are connected already |
 | 1013 | full: every place is taken |
 | 1001 | the relay is restarting: reconnect with jitter |

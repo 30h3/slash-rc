@@ -92,12 +92,21 @@ test("while the relay is at its limit, whoever sends little doesn't wait in line
   assert.ok(busy.p.got.length < 60);
 });
 
+// How a phone is turned away: the code, and the word with it.
+async function reason(c, key, as = "phone") {
+  const l = rig.line(as, key, { room: c.room });
+  return new Promise((r) => { l.ws.addEventListener("close", (e) => r([e.code, e.reason])); });
+}
+
 test("the day's allowance ends the connection and refuses the next", async () => {
   const { p, link, c, key } = await joined({ ...wide, ROOM_BYTES_PER_DAY: 200000 });
+  let why = "";
+  p.ws.addEventListener("close", (e) => { why = e.reason; });
   for (let i = 0; i < 5; i++) link.send(frame);
   await until(() => p.over, "the cut");
-  assert.equal(p.code, CLOSE.LIMIT);
+  assert.deepEqual([p.code, why], [CLOSE.LIMIT, "day"]);
   assert.equal(await refused(rig.line("phone", key, { room: c.room })), CLOSE.LIMIT);
+  assert.deepEqual([await reason(c, key), await reason(c, routeKey())], [[CLOSE.LIMIT, "day"], [CLOSE.AWAY, ""]], "whoever isn't on the list hears no more than before");
   assert.equal(c.host.over, false, "the computer stays connected");
   const back = await rig.computer({ key: c.key, phones: [key] });
   assert.equal(await refused(rig.line("phone", key, { room: back.room })), CLOSE.LIMIT, "coming back doesn't reset it");
@@ -248,6 +257,19 @@ test("a call that comes too early waits for its share, as long as a phone does, 
   await c.allow(keys.slice(2));
   assert.equal(await gone, CLOSE.AWAY);
   assert.deepEqual([of(own), of(guest)], [3, 5]);
+});
+
+test("a phone that calls too often hears that it was that, and not the day's amount", async () => {
+  rig = await Rig.start();
+  const key = routeKey(), code = routeKey(), c = await rig.computer({ phones: [key], pair: code, take: false }), room = rig.relay.rooms.get(c.room);
+  for (const b of [room.rest, room.own.get(key.text)]) b.left = -100;
+  assert.deepEqual(await reason(c, key), [CLOSE.LIMIT, "calls"]);
+  for (let i = 0; i < 3; i++) rig.line("pair", code, { room: c.room });
+  await until(() => [...room.conns].filter((x) => x.role === "pair").length === 3, "three with the code");
+  assert.deepEqual(await reason(c, code, "pair"), [CLOSE.LIMIT, "calls"]);
+  c.host.close();
+  await until(() => !rig.relay.rooms.size, "the computer to be gone");
+  assert.deepEqual(await reason(c, key), [CLOSE.AWAY, ""]);
 });
 
 test("however many phones a relay allows, none has a share of less than one call", async () => {

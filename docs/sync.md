@@ -275,6 +275,7 @@ old one. The old one's `gone` comes first, then the order is `done`, with `to`: 
 
 The mod asks for orders with a long request to the daemon's socket, with a [proof](../lib/proof.mjs), as long as the session is shared. In one that isn't, it looks once when the session starts, and is idle.
 
+The event `manages`, `{ on, suggestions, orders, letin }`, tells a connected phone that it may manage from now on, with what `hello` has for such a phone, or with `on: false` that it may not any more.
 The event `letin`, `{ kind, name, at }`, tells the phones that may manage who was let in, also by a line at the computer: `phone`, `own` (it manages from now on) or `guest`. `hello` has those of the last day, also after a restart of slash-rc.
 
 ## People who watch
