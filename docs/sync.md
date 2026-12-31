@@ -247,6 +247,41 @@ home it counts only from there, as the tap does.
 connection changed. It says nothing about what, comes once a second at most, and only to phones that may manage and have asked for the list on that connection. One that
 has asked for a number hears it, too, when that has been typed or isn't good any more. The app then asks again, if it is showing the list. Whether a phone is `here` is no news.
 
+## Names
+
+`POST /api/sessions/<sid>/name` and `POST /api/computer`, both `{ name }`, from a phone that may manage: 1 to 60 characters, and an empty one takes the name away again. A renamed session has `name` and
+`called`, the tool's own title, beside `title`. The event `computer` tells every phone. No name leaves the computer other than sealed for a phone. `slash-rc name` does the same at the computer.
+
+## People who watch
+
+A session can be shared with somebody else, a guest: a person who is [connected](accounts.md#user-names-and-people) with the one whose computer it is, and whose phone was let in as a guest's
+by its number. A guest's phone is none of the computer's phones. It isn't in their list, no event that goes to them reaches it, it never counts as *there*, and nothing waits for it. What it may
+ask, hear and get of a record is on one list, `GUEST` in `lib/guests.mjs`; the rest is refused with 403 `guest`.
+
+**From when on.** With `all` it is everything. Without it, the computer notes the time and the ids of the records that are there, and a guest gets a record only if it isn't one of those and its own
+time is no earlier. One that has no time counts only if it came in while the session was shared with them. A request that was open already is there, without its tool. `note` records aren't: one can be about something from before.
+A record that a guest doesn't get isn't mentioned either: not when it changes, not when it goes, and not as "there is more".
+
+A guest's epoch is the session's with a mark behind it, for this sharing. If it ends and begins anew, their cursors are worth nothing, and they get a snapshot.
+
+A share is over with `/slash-rc off`, when Cloud is turned off for the session, when the session ends, or by a tap. It outlasts a restart of slash-rc, for the same run of the session only.
+
+| From a phone that may manage | |
+|---|---|
+| `POST /api/guests` `{ person, user }` | A code for a phone of that person, for the [guest's door](cloud/protocol.md#a-guests-door). It makes a guest of whoever comes with it |
+| `POST /api/sessions/<sid>/guests` `{ guest, on, all }` | Shares the session with them, or ends that |
+| `DELETE /api/guests/<id>` | They aren't let in any more, on none of their phones |
+| `POST /api/sessions/<sid>/suggestion` `{ id, epoch, do, as }` | Sends what they have suggested, or dismisses it |
+
+| From a guest | |
+|---|---|
+| `POST /api/sessions/<sid>/suggest` `{ id, text }` | 2,000 characters at most, five open ones, thirty an hour. The same `id` is one suggestion |
+| `POST /api/sessions/<sid>/unsuggest` `{ id }` | Takes one back |
+
+**A suggestion goes in once.** The computer gives it the id of the message that it will be, and takes one message by that id, whoever taps how often. It is over after an hour, with the sharing, and when slash-rc starts anew.
+`as` says whose words it is sent as. `them`: the tool gets a line in front that names the guest, and the record has `author`, on every phone and also when it is read back from the transcript. `me`: like any message of the
+person's own. A text that begins with `/` always is `me`.
+
 ## Reconnecting
 
 The app numbers what it says about the session on screen, because requests can overtake each other. An older one that arrives late

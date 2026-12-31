@@ -33,6 +33,7 @@ must be awake, online and running the session; there is no copy of the session a
 | Any phone that you let in | The sessions that are shared with it, which the next rows say: whole conversation and tool output, and who wrote or answered there, by name, also from another phone or in a chat app | Steer them: send messages and pictures, answer prompts and questions, stop. **Allow commands, which run as you: with one it can do whatever you can on that computer** ([a stolen or lost phone](#threats-and-what-stops-them)). Turn a session off, for everybody and wherever it is open. Unpair itself | By a request of its own: run a command, let anybody in, open a session that isn't shared with it, reach other hosts or ports |
 | One in Cloud that is [your own](#a-phone-of-your-own) | Sessions with Cloud turned on. [What else is connected](../sync.md#what-is-connected): the other phones, and whom the chat apps let in, by name; the titles of sessions that are open in a chat app; how many others are shared | Let in another phone, which is your own as well then. Remove another phone, end a session for all phones or in a chat app, end a chat app for everybody in it, open a session that it sees in a chat app that lets somebody in already | See a local-only session, or one that you took out with `/slash-rc cloud off`: of those it only hears how many there are. Set up a chat app |
 | Any other one in Cloud | Sessions with Cloud turned on. The phones that come through Cloud, by name, when each was last there, and whether it is now | The first row, and no more | See or end what else is connected |
+| [Somebody else's, as a guest](#people-you-share-with) | Single sessions that you share with them: the conversation with tool output, files and pictures, from then on or, if you choose that, all of it. That a request is open, not what it asks. For each of these sessions what your computer is called | Suggest a message, which waits until you send it or not. Leave | Anything else: send, answer, allow, stop, end, rename, share on, or learn what else there is or who else is connected |
 | An iPhone that was let in by that tap | The sessions that it sees at home, too | The first row. Once it is your own, the second as well, also while it is at home | See a session that you took out with `/slash-rc cloud off`, while it is away |
 | A phone that is paired at home only | The sessions shared at home. The phones that are paired there, by name, when each was last there, and whether it is now | The first row, and no more | See or end what else is connected |
 | The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys. If your app is paired with several computers, that they belong together: it connects to all of them at once | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
@@ -279,6 +280,19 @@ The service knows that you two are connected. It can't let anybody in by that: f
   when the number was typed.
 - **Whoever has taken over the service** can read who is connected with whom, who has asked, and who has blocked whom. Not which sessions you share, or whether
   you do.
+- **A guest gets nothing by default.** One list in [`lib/guests.mjs`](../../lib/guests.mjs) says which requests a guest may make, which events they hear and which fields of a record they get.
+  Everything else is refused before anything looks at it, also what a later version adds. A test goes through every request and every event that there is.
+- **What was said before you shared a session stays with you**, unless you include it. It is told by when each part began and by which were there already, so older pages, catching
+  up, a restart or a compacted conversation don't bring it out, and neither does a title that a tool made from it: a guest sees the name that you gave the session, or just the tool's.
+  What nobody can tell the age of isn't sent. But **if the tool looks back**, reading an old file aloud or summing up what was done, that is new, and they see it.
+- **They read what the tool prints from then on**, as you would: files that it opens, and secrets in them. Share only what you would show them on your screen.
+- **A suggestion does nothing until you send it.** You see who it is from and all of it; characters that nobody can see are marked, and taken out. Sent on under their name, the tool's model
+  is told whose words these are, that you have read them, and that such a person can't allow anything. Still, **what you send counts as yours**: a suggestion can talk the model into something as well as
+  any text can, so read it like a command.
+- **Nobody can put another's name on a message.** The line that says whose words follow carries a code that only your computer can make, for this person and these words. A text that only looks
+  like that line loses its square brackets on the way to the tool, and is shown as what it is.
+- **They don't count as you being there.** Your notifications come as if they weren't, and no request waits for them.
+- **Going back to slash-rc 0.5.0** makes nobody one of your phones: guests are in a file of their own that it doesn't read, and it doesn't tell the relay of them.
 - **Whether a name is taken** anybody can find out by trying to pick it. Asking to be connected says nothing about it, and neither a no nor a block is told.
 
 ## Chat apps are different too

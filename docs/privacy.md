@@ -10,6 +10,8 @@ In `~/.slash-rc`, which only you can read:
 | File | What | How long |
 |---|---|---|
 | `devices.json`, `cloud.json` | Each paired phone's name, browser or app, dates and keys, whether it is [your own](cloud/threat-model.md#a-phone-of-your-own), and which phone has let it in, if one has; this computer's keys for Cloud, and a pass for it if the iPhone app has brought one | Until you unpair the phone, or `cloud reset`. The pass until another one takes its place |
+| `names.json` | What you have called this computer and its sessions, for the last 500 sessions. It goes to your phones and, for a session that you share with somebody, to them; not to the relay, the account service or a push service | Until you take the name away |
+| `guests.json` | [Whom you have let in as a guest](sync.md#people-who-watch): their user name, each of their phones with its browser or app, dates and keys; which session is shared with them, since when, and which parts of it were there before that, by their ids and without a word of them. And a key that marks messages of theirs which you have sent on | A guest until you remove them, or the two of you aren't connected any more. What is shared until that ends. The key stays |
 | `door.json` | The numbers of new phones that you typed here, and when: each is one guess, also if slash-rc starts anew. Ten minutes later they are good for nothing | Until you type the next one after that |
 | `push.json` | Where to send a phone's notifications, and the key that signs them | Until notifications go off on that phone, or it is unpaired |
 | `on/<session>.json` | For each shared session: its folder, its title, where Claude Code keeps its transcript, where it is open and whether a phone has opened it there, and messages from your phone that the session hasn't taken yet | A message until the session takes it, the rest until you turn sharing off or the session ends |
@@ -21,6 +23,9 @@ In `~/.slash-rc`, which only you can read:
 | `pictures/` | Pictures that you sent from a phone, for the tool to look at | 7 days, or until they take 200 MB: then the oldest go first |
 | `shown/` | Copies of the files that a tool sent you while its session was shared, so that you can still open them when the tool has written them anew, a picture of how each film begins, and smaller ones of the pictures that you looked at on a phone or that went to a chat app | 7 days, or until they take 500 MB: then the oldest go first |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
+
+What a guest has suggested stays in memory until you have decided, for an hour at most, and is in no file. What you send on becomes a message in the conversation, with their
+user name if you leave that on.
 
 Old pictures and copies are cleared while slash-rc runs. If it isn't running when their time is up, they go the next time it is.
 
@@ -57,6 +62,9 @@ iPhone until you delete the app. For the list of open apps the app gives the pho
 **Unpair** in the app's settings removes the keys on both sides, for the computer that it stands under. If that can't be reached just then, the app says what to type
 there. Until that has happened, it can still ring an iPhone that has notifications on, for 45 days at most. Clearing the site's data in the
 browser removes everything on the phone, and so does deleting the iPhone app.
+
+If somebody else shares a session with you, your app gets it from their computer, from the moment on that they chose, and pictures and files in it when you look at them. What your app has
+shown you, they can't take back.
 
 ## On the way
 

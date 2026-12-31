@@ -186,9 +186,19 @@ The app's second tab, **Connections**, shows each computer, and under it the pho
 
 The iPhone app has it, too, from the next build on. So far that has been tried on a simulated iPhone only.
 
+## People who watch
+
+You can share a session with somebody else. They see it on their phone, from then on or with everything so far, and can suggest a message; it goes in when you send it, and nothing else of theirs does. That takes slash-rc Cloud, and an account for both of you.
+
+1. Each of you picks a user name in the account, and one asks the other to connect.
+2. Their phone shows a 6-digit number. Take it from them in person or on the phone, and type `/slash-rc confirm @bob 482913`. That is once for each phone.
+3. `~/.slash-rc/slash-rc share <id> @bob` shares a session, and `… @bob everything` with what was said before. `unshare` ends it, and so does the end of the session. `status` says who can watch.
+
+The computer can do all of this. The apps don't have screens for it yet. **They read whatever the tool prints from then on.** [What a guest can and can't do](docs/cloud/threat-model.md#people-you-share-with).
+
 ## Notifications
 
-With Cloud, turn them on in the app's settings; on an iPhone the app has to be on the Home Screen. Your computer sends them to the push service of the phone's browser, and all they ever say is "A session needs your attention." They go out when nobody has answered for 10 seconds.
+With Cloud, turn them on in the app's settings; on an iPhone the app has to be on the Home Screen. Your computer sends them to the push service of the phone's browser, and all they ever say there is "A session needs your attention." They go out when nobody has answered for 10 seconds.
 
 Browsers allow this only over HTTPS, so the web app at home can't have it. There, notices show while the app is open. The [iPhone app](ios/README.md) will have it at home as well, through [a small server that learns nothing about your work](docs/push.md). If you want more, `notify.ntfy` posts "Claude Code needs your attention." to an [ntfy](https://ntfy.sh) topic: whoever runs that server or knows the topic can read it.
 
@@ -265,6 +275,9 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, `cloud leave`, which takes this computer out of its account, and `cloud reset`, which removes every phone paired through Cloud and makes new keys, for an account as well |
 | `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, `slack join <address>` for [a company's own bot](docs/chat-hub.md), and the same for the others |
 | `confirm <number>` | Let in a phone by the number that it shows: one that has scanned a Cloud code, or a new one that is signed in to the same account as this computer. Or somebody in a chat app. Or say that a phone which is in already is your own |
+| `confirm @<user name> <number>` | Let in a phone of somebody else, as a [guest](#people-who-watch) |
+| `share <id> @<user name> [everything]`, `unshare <id> @<user name>` | Let a guest watch a session, and end that |
+| `name <id> <name>`, `name computer <name>` | Call a session or this computer something else on your phones |
 | `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |
 | `start`, `stop`, `restart`, `logs` | The daemon |
 
