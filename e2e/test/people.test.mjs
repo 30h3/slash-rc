@@ -583,13 +583,13 @@ test("somebody is reported by a mail that the person sends themselves, from wher
   await a.click('#v-connections button:has-text("Guest, sees")');
   await a.click('#about button:text-is("Report bob")');
   await a.waitForSelector('#reports button:text-is("Block")');
-  await a.route("**/v1/people/block", (r) => r.abort());
+  await a.evaluate(() => { const real = globalThis.fetch; globalThis.back = () => { globalThis.fetch = real; }; globalThis.fetch = (url, ...x) => (String(url).endsWith("/v1/people/block") ? Promise.reject(new TypeError("away")) : real(url, ...x)); });
   await a.click('#reports button:text-is("Block")');
   await hears(a, "#confirm", /Block @bob\? That ends what you two share now/);
   await a.click('#confirm button:text-is("Block")');
   await a.waitForSelector("#reports .error");
   await look(a, "report-failed");
-  await a.unroute("**/v1/people/block");
+  await a.evaluate(() => globalThis.back());
   await a.click('#reports button:text-is("Block")');
   await a.click('#confirm button:text-is("Block")');
   await hears(a, "#reports", /Block @bob as well @bob is blocked\.$/);
