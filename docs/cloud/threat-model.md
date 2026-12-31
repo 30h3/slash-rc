@@ -277,9 +277,13 @@ The service knows that you two are connected. It can't let anybody in by that: f
 - **A service that lies about who is connected** can keep guests out, or in: when somebody ends the connection, your computer hears that from the service.
   Removing the guest's phone on your own computer needs nobody. It can also claim that a guest has a new name, so the computer goes on by the one that was there
   when the number was typed.
-- **Whoever has taken over the service** can read who is connected with whom, who has asked, and who has blocked whom. Not which sessions you share, or whether
-  you do.
+- **Whoever has taken over the service** can read who is connected with whom, who has asked, and who has blocked whom. With the service's key they can also find
+  out whether a certain person at GitHub or Apple is one of those of whom only a fingerprint is left. Not which sessions you share, or whether you do.
 - **Whether a name is taken** anybody can find out by trying to pick it. Asking to be connected says nothing about it, and neither a no nor a block is told.
+- **A no and a block hold for the person at GitHub or Apple,** also if they sign up again. Somebody with a second account there is somebody else to us. The same
+  goes for the number of names that one person can take.
+- **A crowd of accounts can fill the list of who asks you** before somebody whom you know has asked. The list says how many wait behind it. Type the name of
+  whoever you expect, and you two are connected if they have asked.
 
 ## Chat apps are different too
 

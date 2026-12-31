@@ -13,16 +13,34 @@ CREATE TABLE handles (
 ) WITHOUT ROWID;
 CREATE INDEX handles_of ON handles (person) WHERE person IS NOT NULL;
 
--- Somebody asked for a connection, by a name. What became of that, the one who asked doesn't hear, unless it was a yes: then the row goes.
+-- The days on which somebody picked a user name, for 90 days. By a fingerprint of the person at GitHub or Apple that only the service can make, so that deleting
+-- the account and signing up again doesn't begin the count anew.
+CREATE TABLE picked (
+  mark TEXT NOT NULL,
+  day INTEGER NOT NULL,
+  PRIMARY KEY (mark, day)
+) WITHOUT ROWID;
+
+-- Somebody asked for a connection, by a name. What became of that, the one who asked doesn't hear, unless it was a yes: then the row goes. It also goes with the
+-- account of either, whatever had become of it. The order of the rows is that in which they were asked.
 CREATE TABLE requests (
   person TEXT NOT NULL REFERENCES people (id) ON DELETE CASCADE, -- who asked
   name TEXT NOT NULL,            -- for whom, as they wrote it
-  other TEXT REFERENCES people (id) ON DELETE SET NULL, -- who that was then. None if there was nobody, or they said no or have blocked this person
-  no INTEGER NOT NULL DEFAULT 0, -- 1 once they said no. The same request doesn't come back to them then
+  other TEXT REFERENCES people (id) ON DELETE CASCADE, -- who that was then. None if there was nobody
+  open INTEGER NOT NULL,         -- 1 if it's shown to that one. 0 if they have said no, or have blocked whoever asks
   since INTEGER NOT NULL,
   PRIMARY KEY (person, name)
-) WITHOUT ROWID;
+);
 CREATE INDEX requests_to ON requests (other) WHERE other IS NOT NULL;
+
+-- Somebody said no to somebody, and for 30 days hears nothing more from them. mark: a fingerprint of the other one at GitHub or Apple that only the service can make,
+-- another one for each who said no. So it holds also if they take the request back, ask by another name, or sign up anew.
+CREATE TABLE refused (
+  person TEXT NOT NULL REFERENCES people (id) ON DELETE CASCADE, -- who said no
+  mark TEXT NOT NULL,
+  until INTEGER NOT NULL,        -- the first day on which they can ask again
+  PRIMARY KEY (person, mark)
+) WITHOUT ROWID;
 
 -- Two people who are connected have a row each.
 CREATE TABLE connected (
@@ -34,14 +52,17 @@ CREATE TABLE connected (
 ) WITHOUT ROWID;
 CREATE INDEX connected_to ON connected (other);
 
+-- mark: as above. It is all that is left of the other one once they have deleted their account, so that the block holds when they sign up again.
 CREATE TABLE blocked (
-  person TEXT NOT NULL REFERENCES people (id) ON DELETE CASCADE,
-  other TEXT NOT NULL REFERENCES people (id) ON DELETE CASCADE,
-  name TEXT NOT NULL,            -- what the other one was called then
+  person TEXT NOT NULL REFERENCES people (id) ON DELETE CASCADE, -- who blocks
+  mark TEXT NOT NULL,
+  id TEXT NOT NULL,              -- random: what the block is lifted by
+  other TEXT REFERENCES people (id) ON DELETE SET NULL,
+  name TEXT,                     -- what the other one was called then. None once their account is deleted
   since INTEGER NOT NULL,
-  PRIMARY KEY (person, other)
+  PRIMARY KEY (person, mark)
 ) WITHOUT ROWID;
-CREATE INDEX blocked_to ON blocked (other);
+CREATE INDEX blocked_to ON blocked (other) WHERE other IS NOT NULL;
 
 -- A guest's door: a phone that waits for one of somebody else's devices. Whose, and none at a door of one's own.
 ALTER TABLE doors ADD COLUMN owner TEXT REFERENCES people (id) ON DELETE CASCADE;

@@ -54,6 +54,11 @@ export async function ticketFor(env, them) {
 // somebody else's by sight, and proves nothing: one in 65536 has the same.
 export const nameFor = async (env, them) => wordsOf(toB64u(await madeOf(env, "name", them))).replace(" ", "-");
 
+// Somebody as they are remembered beyond their account, and so in two ways that can't be put together: for the days on which they picked a user name, and for each
+// person who has blocked them or said no to them. id: that person's in our database, which is another one for each account.
+export const pickerOf = async (env, them) => toB64u(await madeOf(env, "names", them));
+export const strangerOf = async (env, id, them) => toB64u(await madeOf(env, `stranger ${id}`, them));
+
 // A user name as it is remembered while nobody else can have it. A fingerprint alone could be found out by trying names.
 export async function markOf(env, handle) {
   const own = await crypto.subtle.importKey("raw", fromB64u(env.TICKET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);

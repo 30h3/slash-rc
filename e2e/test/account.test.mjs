@@ -224,8 +224,8 @@ const today = Math.floor(Date.UTC(2026, 11, 28) / 1000 / DAY), set = { site: SIT
 const mine = { by: "github", who: "583231", name: "octocat", ticket: "4071-5529-8013-3366-2094", since: today - 41, last: today, until: null, today };
 const computers = [{ key: "a", words: "amber falcon", since: today - 41, last: today }, { key: "b", words: "evergreen accordion", since: today - 9, last: today - 1 }];
 const signins = [{ what: "web", since: today, last: today, here: 1 }, { what: "ios", since: today - 41, last: today }];
-const one = (name, ago) => ({ id: name, name, since: today - ago });
-const around = { handle: "ada", named: today - 40, people: [one("bob", 30), one("carol-from-work", 2)], asks: [one("dave", 0)], asked: [one("eve-2", 12)], blocked: [one("mallory", 9)] };
+const one = (name, ago) => ({ id: name ?? "gone", name, since: today - ago });
+const around = { handle: "ada", named: today - 40, people: [one("bob", 30), one("carol-from-work", 2)], asks: [one("dave", 0)], asked: [one("eve-2", 12)], blocked: [one("mallory", 9), one(null, 50)], more: 12 };
 Object.assign(samples, {
   "signed-out": pages.signedOut(set), "add-signed-out": pages.addSignedOut(set, { ask: "x" }), "both-ways-in": pages.signedOut({ ...set, providers: ["github", "apple"] }),
   add: pages.add(set, { ask: "x", words: "amber falcon", ...mine }), "add-long": pages.add(set, { ask: "x", words: "evergreen accordion", ...mine, name: "w".repeat(39) }),

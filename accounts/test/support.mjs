@@ -64,7 +64,7 @@ export class D1 {
 
   rows(sql, ...values) { return this.db.prepare(sql).all(...values).map((row) => ({ ...row })); }
   // Everything that is kept, as one text.
-  all() { return Object.fromEntries(["people", "computers", "signins", "once", "doors", "handles", "requests", "connected", "blocked"].map((table) => [table, this.rows(`SELECT * FROM ${table}`)])); }
+  all() { return Object.fromEntries(["people", "computers", "signins", "once", "doors", "handles", "picked", "requests", "refused", "connected", "blocked"].map((table) => [table, this.rows(`SELECT * FROM ${table}`)])); }
 }
 
 // ---------- GitHub ----------
