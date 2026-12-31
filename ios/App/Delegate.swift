@@ -64,10 +64,10 @@ extension Delegate: UNUserNotificationCenterDelegate {
   }
 
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-    let mark = Self.mark(response.notification), came = response.notification.date
+    let mark = Self.mark(response.notification), came = response.notification.date, news = Bell.News(response.notification.request.content.body)
     nonisolated(unsafe) let done = done
     Task { @MainActor in
-      phone.answer(mark, from: came)
+      phone.answer(mark, from: came, about: news)
       done()
     }
   }

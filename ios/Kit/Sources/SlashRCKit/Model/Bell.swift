@@ -24,12 +24,27 @@ public final class Bell {
 
   public enum State: Sendable { case off, on, denied }
 
+  /// What one is about. The service writes one of three sentences, and beside it only which computer it is from. push/src/push.mjs has the sentences.
+  public enum News: Sendable {
+    case attention, shared, suggested
+
+    public init(_ sentence: String) {
+      self = switch sentence {
+      case "Someone shared a session with you.": .shared
+      case "Someone suggested something for a session.": .suggested
+      default: .attention
+      }
+    }
+  }
+
   /// What this phone has left with a computer, for one way to it.
   package struct Ring: Sendable, Equatable {
     package let mark: Bytes // comes back with a notification, and means something to this phone only
     package let key: String // what that computer signs with. It is the same both ways, so it says which pairings lead to one computer
     package var made = "" // what the address was made of, as a hash. Empty: it isn't sure whether there is one
     package var since = Date.distantPast
+
+    package init(mark: Bytes, key: String, made: String = "", since: Date = .distantPast) { (self.mark, self.key, self.made, self.since) = (mark, key, made, since) }
   }
 
   private static let week: TimeInterval = 7 * 86400 // until an address is renewed. The service takes it for 45 days
@@ -61,13 +76,13 @@ public final class Bell {
 
   public var state: State { isAllowed == false ? .denied : wanted && isAllowed == true ? .on : .off }
 
-  /// What that means, in the words of the web app (`NOTIFY` in web/app.js).
+  /// What that means.
   public var words: String {
     switch state {
     case .off where kept && !wanted: "Off for now. This iPhone couldn't keep that, so they are on again when the app starts."
     case .on where !kept: "On for now. This iPhone couldn't keep that, so they are off again when the app starts."
-    case .off: "Off. When a session needs you and this app is closed, this iPhone can show “A session needs your attention.” Your work is never in it."
-    case .on: "On. When a session needs you and this app is closed, this iPhone shows “A session needs your attention.” and nothing else. Open the app once a month, so that it stays on."
+    case .off: "Off. This iPhone can tell you when a session needs you, when somebody suggests something, or shares a session with you, while this app is closed. Your work is never in it, and no name."
+    case .on: "On. While this app is closed, this iPhone tells you when a session needs you, when somebody suggests something, or shares a session with you, and nothing else about it. Open the app once a month, so that it stays on."
     case .denied: "Blocked. Allow notifications for slash-rc in this iPhone's Settings, then come back."
     }
   }

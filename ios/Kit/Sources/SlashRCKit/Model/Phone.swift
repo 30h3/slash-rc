@@ -158,8 +158,9 @@ public final class Phone {
   /// It says only which computer it is from. That one has to say anew how things stand there, for as long as that may take: what this phone knew
   /// before can be over. Then what has waited longest opens, or if nothing waits, what was finished last while the app was away, since that rings,
   /// too. What is on the screen stays there if it waits itself, and so does a person who goes somewhere else meanwhile, or puts something in the box.
-  /// `came`: when it was shown.
-  public func answer(_ mark: String, from came: Date = .now) {
+  /// `came`: when it was shown. `news`: if somebody has shared a session, the latest one that is shared opens, and if somebody suggests something, the session
+  /// where that has waited longest.
+  public func answer(_ mark: String, from came: Date = .now, about news: Bell.News = .attention) {
     calls += 1
     search?.cancel()
     let tap = ContinuousClock.now
@@ -169,7 +170,16 @@ public final class Phone {
       ways(from: mark).forEach { $0.link.renew() }
       let open = conversation, written = open?.written
       while .now - tap < .seconds(10), open?.written == written {
-        let told = ways(from: mark).filter { $0.greeted.map { $0 > tap } == true }, there = rows.filter { row in told.contains { $0 === row.computer } }
+        let told = ways(from: mark).filter { $0.greeted.map { $0 > tap } == true }, there = (rows + sharedRows).filter { row in told.contains { $0 === row.computer } }
+        if news != .attention, !told.isEmpty {
+          if let next = news == .shared ? Self.latest(there) : longest(there) {
+            if place != next.id { place = next.id }
+            return
+          }
+          if .now - tap > .seconds(3) { return place = nil } // it is over, or taken back
+          guard await elapsed(.milliseconds(100)) else { return }
+          continue
+        }
         let waiting = there.filter(\.isWaiting), isAll = told.contains { $0.entry.ring?.mark.b64u == mark } || .now - tap > .seconds(3) // the other way it may share more
         if let next = waiting.first(where: { row in place.map { isSame($0, row.id) } == true }) ?? waiting.first ?? (isAll ? finished(there, came) : nil) {
           if place != next.id { place = next.id }
@@ -178,6 +188,14 @@ public final class Phone {
         guard await elapsed(.milliseconds(100)) else { return }
       }
     }
+  }
+
+  private static func latest(_ rows: [Row]) -> Row? { rows.filter { $0.session.shared != nil }.max { ($0.session.shared?.since ?? .distantPast) < ($1.session.shared?.since ?? .distantPast) } }
+
+  /// Where a guest's suggestion has waited longest, or the one on the screen, if one waits there.
+  private func longest(_ rows: [Row]) -> Row? {
+    let since = { (row: Row) in row.computer.isGuest ? nil : row.computer.suggestions(for: row.session.id).map(\.at).min() }
+    return rows.first { row in since(row) != nil && place.map { isSame($0, row.id) } == true } ?? rows.filter { since($0) != nil }.min { since($0)! < since($1)! }
   }
 
   /// The one of these that rests, and where something happened last since the app was put away. Or just before: a computer waits some seconds before it

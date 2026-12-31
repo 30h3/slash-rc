@@ -10,6 +10,7 @@ import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { sleep, until } from "../../test/support/daemon.mjs";
 import { png } from "../../test/support/pictures.mjs";
+import { Neighbours } from "./neighbours.mjs";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
 import { CONFIG, HOST, SERVICE, addresses, inside, pushes, seal, signs, there } from "./push.mjs";
@@ -19,7 +20,7 @@ import { World, named, toast } from "./world.mjs";
 
 const skip = build() || false;
 const DAY = 86400e3, token = (n = 32) => randomBytes(n).toString("base64url");
-const ASKED = "On. When a session needs you and this app is closed, this iPhone shows “A session needs your attention.” and nothing else. Open the app once a month, so that it stays on.";
+const ASKED = "On. While this app is closed, this iPhone tells you when a session needs you, when somebody suggests something, or shares a session with you, and nothing else about it. Open the app once a month, so that it stays on.";
 
 // A phone with an app that was built with a push service, on which nobody has turned anything on.
 async function phone({ token: t = token(), ...ios } = {}) {
@@ -676,4 +677,38 @@ test("a goodbye takes the mark along, and without notifications nobody speaks of
 test("an app that was built without a push service has none of it", { skip }, async () => {
   const p = new Phone();
   await assert.rejects(p.do("bell"), (e) => e.code === "bell");
+});
+
+test("a tap on “Someone shared a session with you.” opens the latest one, and on a suggestion the session where it has waited longest", { skip }, async (t) => {
+  const w = await Neighbours.meet(t, "studio"), { ada, bob } = w;
+  await w.comes();
+  await w.work();
+  await w.own((all) => all.some((x) => x.id === "work"), "the session");
+  for (const [p, on] of [[ada, w.on], [bob, (await bob.computers())[0].on]]) {
+    await p.do("rings", { on, mark: "AAAAAAAAAAA" }); // an app that has no push service: its mark is put there by hand
+    await p.do("start", w.net);
+    await p.live(on);
+  }
+  const SHARED = "Someone shared a session with you.", SUGGESTED = "Someone suggested something for a session.", tap = (p, says) => p.do("tap", { mark: "AAAAAAAAAAA", says });
+  await w.share("work");
+  await sleep(20);
+  await w.share("atlas");
+  await w.shared((all) => all.length === 2);
+  await tap(bob, SHARED);
+  await leads(bob, "atlas", "the latest that is shared");
+  w.at = (await bob.computers())[0].on;
+  await bob.open("work", w.at);
+  await bob.do("send", { text: "First" });
+  await bob.sees((x) => x.suggestions[0]?.state === "open", "it to be open");
+  await bob.open("atlas", w.at);
+  await bob.do("send", { text: "Second" });
+  await bob.sees((x) => x.suggestions[0]?.state === "open", "that, too");
+  await tap(ada, SUGGESTED);
+  await leads(ada, "work", "where it has waited longest");
+  await ada.do("dismiss", { text: "First" });
+  await tap(ada, SUGGESTED);
+  await leads(ada, "atlas", "the other one");
+  await ada.do("dismiss", { text: "Second" });
+  await tap(ada, SUGGESTED);
+  await until(async () => (await place(ada)) === null, "the list, once nothing is open");
 });

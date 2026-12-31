@@ -279,7 +279,7 @@ public final class Computer: Identifiable {
   }
 
   /// What it has now to ring this phone with.
-  func keep(_ ring: Bell.Ring?) {
+  package func keep(_ ring: Bell.Ring?) {
     guard link.paired, entry.ring != ring else { return }
     entry.ring = ring
     onChange()
