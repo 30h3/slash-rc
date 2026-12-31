@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # The public site: static files behind nginx, as an unprivileged user on a read-only filesystem.
 # Built per domain, because the page's own address is part of it. See deploy/images/build.sh.
-FROM --platform=$BUILDPLATFORM node:24.24-alpine3.25@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM --platform=$BUILDPLATFORM node:26.15-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /src
 COPY . .
 ARG SITE_ORIGIN
@@ -14,7 +14,7 @@ RUN node site/build.mjs --state "$SITE_STATE" --origin "$SITE_ORIGIN" ${SITE_APP
  && find dist/site -maxdepth 1 -type f -name '[._]*' -delete \
  && chmod -R a+rX,go-w dist/site
 
-FROM nginx:1.30.9-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
+FROM nginx:1.31.0-alpine-slim@sha256:241b0d0fe06250e026e7a35a008d022c9a1d3bec19442d65cc33b84d0b5dd64d
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="slash-rc site" \
       org.opencontainers.image.source="https://github.com/30h3/slash-rc" \

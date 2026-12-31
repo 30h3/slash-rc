@@ -3,7 +3,7 @@
 # Built per domain, because the relay's address is part of the app and of its security policy. Publishing this image is
 # a privileged step: whoever serves the app can read what it shows. Once it is up, tools/verify-app.mjs compares what it
 # serves with a checkout. See docs/cloud/operations.md.
-FROM --platform=$BUILDPLATFORM node:24.24-alpine3.25@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM --platform=$BUILDPLATFORM node:26.15-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /src
 COPY . .
 ARG APP_ORIGIN
@@ -19,7 +19,7 @@ RUN node tools/build-app.mjs --relay "$RELAY_URL" --origin "$APP_ORIGIN" --accou
  && rm dist/app/_serve.json \
  && chmod -R a+rX,go-w dist/app
 
-FROM nginx:1.30.9-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
+FROM nginx:1.31.0-alpine-slim@sha256:241b0d0fe06250e026e7a35a008d022c9a1d3bec19442d65cc33b84d0b5dd64d
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="slash-rc app" \
       org.opencontainers.image.source="https://github.com/30h3/slash-rc" \
