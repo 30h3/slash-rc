@@ -12,7 +12,9 @@ adapter's side, for adapters written in JavaScript), `lib/harness/command.mjs` (
 
 1. **Let a person type `/slash-rc`**, or whatever comes closest in that tool, and show them the answer.
 2. **Follow the conversation**: messages, replies, tool calls, the start and end of a turn.
-3. **Put a message from a phone into the live session**, as if its owner had typed it there.
+3. **Put a message from a phone into the live session**, as if its owner had typed it there, also while the tool waits at its prompt. What stands
+   in the input line there is neither sent nor lost. If the tool can only be woken by a command of its own, the person allows that one in the
+   tool, by the tool's rules: the adapter doesn't.
 4. **Pass on permission prompts, plans and questions while the tool's own prompt stays open.** The first valid answer wins, wherever it
    comes from. Where a tool can't show both, whoever is at the computer comes first: see `alone` below.
 5. **Stop the turn** when a phone asks for it, or refuses something.
@@ -186,6 +188,7 @@ know. `Share` does that by itself.
 | `agent` | The subagent that asks, if it isn't the main one |
 | `agentOnly` | True if `denied` ends only that subagent and the main one goes on. The phone says so, and offers Stop beside it while a turn runs |
 | `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once somebody types there, and show it. An answer that was on its way came too late then, and the phone says so |
+| `there` | True if this was left to the computer and a phone can't have it. For a question the phone says "Asking at the computer". For a permission or a plan it says "Running or asking there", because the tool may do it without asking, by its own rules. The phone offers nothing to press, and nobody gets a notification: it may be that nobody is needed. The answer is `none` at once. Say `settled` when it is over. A prompt that a phone had, and that goes to the computer in the same way, is `settled` `there` instead of `expired` |
 | `unshown` | True for what a phone can't show. `input` stays here, and `notes` can say what it is about. A permission or a plan can then only be allowed at the computer, and the phone offers no Allow. A question needs no `input` then. It can only be answered at the computer, or end with a Stop. So what nobody can refuse any more is a question, such as the password for a command that has been allowed |
 | `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these. At most five, of 1000 characters each and without line breaks: the rest is dropped, so put more than that into `input` |
 | `until` | When the tool stops waiting and goes on without an answer, as ISO 8601. The phone counts down to it. Leave it out if the tool waits for as long as it takes |

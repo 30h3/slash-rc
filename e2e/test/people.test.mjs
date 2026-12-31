@@ -7,6 +7,7 @@ import path from "node:path";
 import { sleep } from "../../test/support/daemon.mjs";
 import { prove } from "../../lib/proof.mjs";
 import { fromInbox, say, user } from "../../test/support/transcripts.mjs";
+import { Tool } from "../../test/support/tool.mjs";
 import { known } from "../../accounts/test/support.mjs";
 import { readCode } from "../../web/pair-code.js";
 import { look } from "../look.mjs";
@@ -284,6 +285,26 @@ test("the new screens: nothing sticks out, all can be reached and read", async (
   await look(a, "connections");
   await a.click('#v-connections button:has-text("Guest, sees")');
   await look(a, "guest-there");
+
+  // A tool that asks at the computer, or runs the step: nothing tells which. That goes before those who watch.
+  const tool = new Tool(d(), { title: "borealis", cwd: "/work/borealis" });
+  await tool.share.command("cloud");
+  await a.goto(`${w.app}/#/s/${tool.sid}`);
+  await a.click("#share");
+  await a.click('#share-it .places button:has-text("Share")');
+  await hears(a, "#share-it .places", /Sees what comes since/);
+  await a.click("#share-it .icon-btn");
+  await b.goto(`${w.app}/#/`);
+  await b.click(".sessions a:has-text(\"Example\")");
+  await hears(a, "#subtitle", /bob is watching/);
+  tool.ask({ id: "p1", ask: "permission", tool: "run_command", input: { command: "make" }, there: true });
+  await hears(a, "#subtitle", /Running or asking there/);
+  await look(a, "may-ask");
+  assert.match(await says(b, "#subtitle"), /working/, "a guest hears nothing of that");
+  await a.click("#back");
+  await hears(a, "#v-list", /Running or asking there/);
+  await look(a, "may-ask-list");
+  tool.share.hangUp();
   m.on = false;
 });
 async function signInHere(a) { await signIn(a, ADA); }

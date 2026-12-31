@@ -744,7 +744,7 @@ function refresh() {
   const tool = toolOf(s), ready = c.link.live && app.synced;
   if (s) {
     thread.names(tool, guest ? { owner: ownerOf(c, s), me: c.device?.name } : null);
-    const st = stateOf(s), there = watchedBy(watching(s)), now = !c.link.live ? "" : guest ? GUEST[st]?.replace("%", ownerOf(c, s)) || st : there && !["waiting", "computer", "offline"].includes(st) ? there : STATES[st] || st, more = (now ? [tool.app, innerWidth >= 600 && shortPath(s.cwd, 40)] : []).filter(Boolean).map((x) => ` · ${x}`);
+    const st = stateOf(s), there = watchedBy(watching(s)), now = !c.link.live ? "" : guest ? GUEST[st]?.replace("%", ownerOf(c, s)) || st : there && !["waiting", "computer", "mayAsk", "offline"].includes(st) ? there : STATES[st] || st, more = (now ? [tool.app, innerWidth >= 600 && shortPath(s.cwd, 40)] : []).filter(Boolean).map((x) => ` · ${x}`);
     $("name").textContent = s.title;
     if ($("subtitle").textContent !== (now && ` · ${now}`) + more.join("")) $("subtitle").replaceChildren(now && el("span", { class: "sep", "aria-hidden": "true" }, " · "), el("span", { class: "now", data: { state: guest || !now ? "" : st } }, now), el("span", { class: "more" }, more.map((x) => el("span", {}, x))));
   }

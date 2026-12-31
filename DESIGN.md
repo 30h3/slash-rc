@@ -87,7 +87,7 @@ One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only 
   that each computer has a heading, with how its connection stands and the rest of its sessions. With one, nothing names it.
 - **Two tabs** below the bar, Sessions and Connections, wherever no session is open. They are words: the one that is open is bold, on a line of ink.
 - **A session:** at the top its name, and in one line below that whether this phone is connected, then what the session does or who watches it: "Connected · Ready", "Connected · bob is watching".
-  "Needs you" goes before those who watch. What doesn't fit there goes to a second line whole. Beside it a person with a plus, to share it, and the menu. Then the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
+  What the session needs, at the phone or at the computer, goes before those who watch. What doesn't fit there goes to a second line whole. Beside it a person with a plus, to share it, and the menu. Then the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
   buttons; they and the line that says whether the phone is connected stay in sight.
 - **What the tool says stands out, everything else is one quiet line** without a box, a ground or a rule, one size smaller, cut at its end with "…". A tap opens it, and a small chevron right
   behind the words shows that. What is open stays open when more comes in, and a line that is opened or closed stays where the finger is.
@@ -187,7 +187,7 @@ wait in it, and the line above it says why. The same line says what Send waits f
   down, Escape and the way back close it, too. A tap doesn't.
 - A text opens there as well: Markdown on paper, laid out like a reply, and any other on graphite, like what a command prints.
 
-**States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
+**States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Running or asking there, Not reachable. Connected, Reconnecting…, Not connected.
 
 The iPhone app can know several computers, and so can the web app through Cloud. The sessions of one that isn't connected say "Not connected" in place of their state, with neither sign nor colour,
 and can still be opened to read. In the iPhone app one that turns this phone away is "Not let in": it was unpaired there, or another computer has that address on this network. It stays, with "Try again" and "Remove". Where two have the same name, a
@@ -229,7 +229,7 @@ asks first only away from home, where nobody could turn it on again. Until it is
 never promises that Cloud is there: "Away from home it takes slash-rc Cloud or your own VPN." Where nothing is wrong, "Not connected" is calm, without crimson and without the triangle: the phone has
 only the mobile network and reaches the computer only at home, or the computer shares nothing right now, and so isn't connected to Cloud.
 
-**What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only open at the computer now, Closed at the computer, Still open when the
+**What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only at the computer now, Closed at the computer, Still open when the
 session ended. "Allowed" stands only where the call ran or a phone allowed it, and never as a guess. When nobody answered in time, a second sentence says what the tool did: "Nobody answered in time.
 Hermes waited 5 minutes, then went on without an answer".
 

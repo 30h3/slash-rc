@@ -10,10 +10,11 @@ import { STATES } from "./words.js";
 export const toolOf = (s) => ({ id: "claude", app: "Claude Code", who: "Claude", command: "/slash-rc", ...s?.harness });
 
 export const reachable = (s) => s.online || s.inbox === false || s.state === "waiting" || s.state === "computer"; // without an inbox there is no telling
-export const stateOf = (s) => (reachable(s) ? s.state : "offline");
+// mayAsk: it is working, or its tool asks at the computer, and nothing tells which.
+export const stateOf = (s) => (!reachable(s) ? "offline" : s.state === "working" && s.mayAsk ? "mayAsk" : s.state);
 // The same on the phone of a guest, who can't answer anything there. owner: whoever can.
 const AT_GUEST = { working: "Working", waiting: "Waiting for %", computer: "Waiting for %", idle: "Ready", offline: "Not reachable" };
-const DOT = { waiting: "call", computer: "call", working: "busy", idle: "well" };
+const DOT = { waiting: "call", computer: "call", working: "busy", mayAsk: "busy", idle: "well" };
 
 export class SessionList {
   // computers(): in the order of their headings. The app has the rest: address(c, sid), where a session is. titled(c), state(c) and trouble(c): what a
