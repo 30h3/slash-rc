@@ -279,7 +279,7 @@ test("a command of the project's that is called clear carries no sharing over", 
   await c.core.knowProcess(c.s, process.pid);
   await c.order("command", "clear");
   await c.first;
-  assert.deepEqual([c.core.orders.cleared.now, fs.existsSync(P.clearing)], [null, false]);
+  assert.deepEqual([c.core.orders.cleared.all.size, fs.existsSync(P.clearing)], [0, false]);
 });
 
 // As Claude Code does it: the old session's hook says that it was cleared, one of the new one says so in the same process, and the mod names both.
@@ -330,7 +330,7 @@ test("nothing else gets into a cleared session's place: another process, another
     if (mod) c.byMod(mod);
     await settled();
     assert.equal(c.shared(), "", what);
-    c.core.orders.cleared.drop();
+    c.core.orders.cleared.drop(c.core.orders.cleared.all.get("atlas"));
     assert.deepEqual([c.core.orders.all.size, c.gate()], [0, false], what);
   }
   const c = await clearing(t);
@@ -363,7 +363,7 @@ test("a /clear that no phone ordered ends the sharing, also while another order 
   again.end();
   const core = new Core({ config: structuredClone(DEFAULTS), devices: again.core.devices });
   assert.deepEqual([await core.orders.cleared.says({ sid: "new", pid: process.pid }), again.gate()], [null, false]);
-  again.core.orders.cleared.drop();
+  again.core.orders.cleared.drop(again.core.orders.cleared.all.get("atlas"));
 });
 
 test("what was turned off in between stays off, and an answer of the mod without a new session changes nothing", async (t) => {
@@ -373,12 +373,46 @@ test("what was turned off in between stays off, and an answer of the mod without
   c.core.turnAllOff("cloud", "off");
   await Promise.all([c.hook(), c.byMod()]);
   assert.deepEqual([c.core.get("new").scopes.lan, c.core.get("new").scopes.cloud], [true, false]);
+  assert.deepEqual([c.core.get("new").homeOnly, c.core.open(c.core.get("new"), "away")], [true, false], "phones of the home don't get it from away either, as with any other session");
+  const e = await clearing(t, { scopes: ["lan", "slack"] });
+  await e.give();
+  e.end();
+  e.core.turnAllOff("slack", "off");
+  await Promise.all([e.hook(), e.byMod()]);
+  assert.equal(e.core.get("new").homeOnly, false, "only Cloud does that");
   const d = await clearing(t);
   await d.give();
   await d.mod({ did: { id: d.id, ok: true, text: "Another plugin answers" } });
   assert.deepEqual([d.said().at(-1).state, "to" in d.said().at(-1), d.gate(), d.shared()], ["done", false, false, "atlas"]);
   d.end();
   assert.deepEqual([await d.byMod(), d.shared()], [null, ""]);
+});
+
+test("two sessions that are cleared at the same time each go on in their own new one, and neither takes the other's", async (t) => {
+  for (const mixed of [false, true]) {
+    const c = await clearing(t), { core } = c, two = core.turnOn({ sid: "second", cwd: "/work/second", transcript: c.transcript }, "lan");
+    await core.knowProcess(two, process.ppid);
+    await c.give();
+    const order = { id: id(), sid: "second", do: "command", name: "clear", state: "runs" }, says = (more) => core.orders.cleared.says(more);
+    core.orders.all.set(order.id, order);
+    core.orders.cleared.begin(two, order, c.ada.dev, "m2");
+    c.end();
+    two.driver.event({ event: "end", reason: "clear" });
+    // What the hooks say goes by their process, and what the mods say by the order and the old session. mixed: each mod names the other one's.
+    const [a, b] = mixed ? ["new-2", "new"] : ["new", "new-2"];
+    const all = Promise.all([says({ sid: "new", pid: process.pid }), says({ sid: "new-2", pid: process.ppid }), says({ sid: a, mid: "m1", id: c.id, was: "atlas" }), says({ sid: b, mid: "m2", id: order.id, was: "second" })]);
+    assert.deepEqual([await says({ sid: "x", mid: "m2", id: c.id, was: "second" }), await says({ sid: "x", mid: "m1", id: c.id, was: "second" })], [null, null]);
+    if (mixed) {
+      await settled();
+      assert.equal(c.shared(), "");
+      for (const x of [...core.orders.cleared.all.values()]) core.orders.cleared.drop(x);
+      continue;
+    }
+    const [, , one, other] = await all;
+    assert.deepEqual([one, other, c.shared().split(",").sort()], [{ to: "new" }, { to: "new-2" }, ["new", "new-2"]]);
+    assert.deepEqual([core.get("new").pid, core.get("new-2").pid, core.get("new-2").cwd, core.get("new").scopes.lan, core.get("new-2").scopes.cloud], [process.pid, process.ppid, "/work/second", false, false]);
+    assert.deepEqual([core.orders.all.get(c.id).to, order.to, c.gate()], ["new", "new-2", false]);
+  }
 });
 
 test("as long as the old session hasn't been cleared, nothing is shared in its place", async (t) => {
