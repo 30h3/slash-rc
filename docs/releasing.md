@@ -122,6 +122,19 @@ clone, `/slash-rc` alone does it, except in Antigravity: there, `/slash-rc off` 
 
 A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
 
+*From 0.5.1*: phones stay paired and shared sessions stay shared. Nobody else sees anything until you connect with them, let in their phone and share a session.
+In Claude Code, `/reload-plugins` or a new start comes before `/slash-rc`: the model and commands from the phone need a part that Claude Code loads then, and
+2.1.287 or later for the model. In Antigravity, `/slash-rc off` and `/slash-rc`, or a new start. From then on the terminal and the phone work at the same time there, and
+agy asks once whether `bell.sh`, a small script of slash-rc's, may run. Whoever runs the servers updates them first, in this order: the account
+service with its migration, and the two rules in front of it ([accounts](accounts.md)); the push service, before an iPhone app that can be somebody else's guest; the relay; the app. Computers
+and phones that still have 0.5 go on with the new servers.
+
+*From 0.5.0 to 0.5.1*: only Antigravity changes. There, a step that your phone was asked about could be done although nobody had allowed it: when slash-rc was
+turned off meanwhile, a key took the prompt back, the hour was up, or slash-rc had ended or hung. agy then went by its own rules. That concerns
+`accept-edits` (changes to files), `always-proceed` and `--dangerously-skip-permissions` (everything), and by agy's changelog very probably `auto`, which
+is the default on personal accounts. In agy's default mode it asked in the terminal, as it should. Now it asks there in every mode in which it can be made to, and
+otherwise the step is refused, until you write the next prompt. If somebody has typed `/config` since agy was started and its `settings.json` was written since, nobody can tell the mode, and the step is refused as well, until agy is started again. What can't be seen is a `settings.json` that another program has set to `always-proceed` and back while agy was running, if agy saved an "always allow" in between. `uninstall antigravity` now changes nothing while agy is at work in a shared session or a refusal holds, as long as slash-rc runs. **Update, and then start agy again, or type `/slash-rc off` and `/slash-rc` in a session that is shared:** until then, it goes on with the old version.
+
 *From 0.4.0*: phones stay paired and shared sessions stay shared. A phone that was let in through Cloud before sees what it saw. To see and end everything that is connected, it
 has a button in the app, **Manage** and the computer's name, which shows a number to type at the computer, once. The same goes for an iPhone that uses *Use it away from home*, once
 its app has that button, too. `~/.slash-rc/slash-rc cloud off`, in a terminal, now keeps every session out of Cloud that is shared then: a later tap in the iPhone app doesn't bring those back, only

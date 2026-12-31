@@ -78,13 +78,21 @@ test("a page with a code goes with the code: when it's used, when slash-rc stops
 });
 
 test("two started at once: one of them runs", async (t) => {
-  const dir = tempDir(), port = await freePort();
+  const dir = tempDir(), env = { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: dir };
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ port, bind: "127.0.0.1", cloud: NO_CLOUD }));
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: dir };
-  const both = [0, 1].map(() => spawn(process.execPath, [path.join(ROOT, "lib", "daemon.mjs")], { stdio: "ignore", env }));
-  const codes = both.map((c) => new Promise((r) => { c.on("exit", r); }));
-  assert.equal(await Promise.race(codes), 1);
+  let port, both, codes;
+  const start = async () => {
+    port = await freePort();
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ port, bind: "127.0.0.1", cloud: NO_CLOUD }));
+    both = [0, 1].map(() => spawn(process.execPath, [path.join(ROOT, "lib", "daemon.mjs")], { stdio: "ignore", env }));
+    codes = both.map((c) => new Promise((r) => { c.on("exit", r); }));
+    assert.equal(await Promise.race(codes), 1);
+  };
+  await start();
+  // Another test can have taken the port meanwhile. Then neither of the two gets it, and that is no answer.
+  const taken = () => new Promise((r) => { const s = net.connect(port, "127.0.0.1", () => { s.destroy(); r(true); }).on("error", () => r(false)); });
+  await sleep(500);
+  if (both.every((c) => c.exitCode !== null) && await taken()) await start();
   const d = new Daemon(dir, port, {});
   const { pid } = await until(() => d.call("GET", "/local/ping").catch(() => null), "the other one");
   assert.equal(both.filter((c) => c.exitCode === null).map((c) => c.pid).join(), String(pid));

@@ -347,7 +347,7 @@ test("/slash-rc shows a code only when one is needed, and never to Claude", asyn
   const c = await type("confirm 123 456");
   assert.equal(c.json.decision, "block");
   assert.match(c.json.reason, /^slash-rc: /);
-  assert.deepEqual(fs.readdirSync(d.dir).filter((f) => f.startsWith("typed-atlas") && /confirm|123/.test(fs.readFileSync(path.join(d.dir, f), "utf8"))), [], "and nothing of it is left for the skill to do");
+  assert.deepEqual(fs.readdirSync(d.dir).filter((f) => f.startsWith("typed-atlas") && /confirm|123/.test(JSON.parse(fs.readFileSync(path.join(d.dir, f), "utf8")).words)), [], "and nothing of it is left for the skill to do");
 });
 
 test("/slash-rc in Claude's desktop app: the code is on a page, for the app folds up what a hook says", async (t) => {
