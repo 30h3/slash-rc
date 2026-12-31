@@ -38,7 +38,7 @@ const LOST = "The computer lost touch with slash-rc, so it took this session bac
 const APART = "The computer lost touch with slash-rc. Until it is back, Antigravity asks only there.";
 const SILENT = "slash-rc doesn't answer, so this session isn't shared now. Type /slash-rc to try again."; // for whoever typed something at the computer
 
-const ASK = "Antigravity asks you next whether it may run slash-rc's bell.sh. Say yes, and this terminal and your phone both work, at any time.";
+const ASK = "Antigravity asks you next whether it may run slash-rc's bell.sh. Say yes, and this terminal and your phone both work, at any time. If that can't be, this session waits for your phone, and Esc brings it back here.";
 const BOTH = "This terminal and your phone both work now, at any time.";
 const HOLDS = "This session waits for your phone now. Press Esc to type here again.";
 // For the model. agy asks the person about it as about every command: no hook allows it for them.
@@ -53,6 +53,7 @@ const TIMES = {
   arm: 5000, // how long the bell can take to be there once agy has run it
   lost: 20e3, // how long the daemon can be gone, as for an update, or hang, until the computer gets the session back
   still: process.platform === "linux" ? 9e3 : 2e3, // how long no key is pressed at the computer until a prompt opens there (see lastKey)
+  near: 60e3, // how long after their last key somebody who has brought a prompt to the computer gets the next one there, too
   file: 5000, // when a call should have come back, unless agy asks about it: one for a file, or a command that agy doesn't wait for,
   other: 60e3, // and any other
 };
@@ -71,6 +72,7 @@ export class Session {
     Object.assign(this, {
       sid, over, line, times: { ...TIMES, ...times }, terminal, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
       bell, both: false, rung: null, setup: false, arming: false, // whether the bell is there; see `ring`; whether this is still the turn of /slash-rc itself, and the bell is yet to come
+      here: false, // whether somebody has brought a prompt to the computer since the phone was last heard of
       away: false, held: null, looks: {}, // whether the phone has the session, the hook that waits at the end of a turn, and see `lasts`
       busy: false, since: 0, resting: "", rested: 0, quiet: null, // a turn as a phone sees it; and how agy's loop ended ("" while it runs), and when
       stopping: "", // a Stop or a Deny from the phone that hasn't ended the turn yet: "now" if nothing comes before its end, else "next"
@@ -187,7 +189,11 @@ export class Session {
   ring() {
     for (const m of this.mail) if (!m.sent) m.rung = true;
     if (this.rung) return; // it is on its way, for all of them
-    this.rung = setTimeout(() => { this.rung = null; this.giveBack((m) => !m.sent); }, this.bell.say("ring") ? this.times.ring : 0);
+    const lost = () => { this.rung = null; this.giveBack((m) => !m.sent); };
+    this.rung = setTimeout(lost, this.times.ring);
+    if (this.bell.say("ring")) return;
+    clearTimeout(this.rung);
+    lost();
   }
 
   // ---- turns
@@ -315,6 +321,10 @@ export class Session {
       hook.answer(asks ? { ...ALLOWED, ...asks.also } : ON);
       return this.expect(e);
     }
+    if (this.near) {
+      hook.answer(ON);
+      return this.expect(e, this.times.other);
+    }
     const id = `${e.stepIdx}.${++this.asked}`, { key, also, at, unseen } = asks;
     const ask = { id, hook, key, also, at, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: lastKey(this.tty), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
     this.asks.set(id, ask);
@@ -332,6 +342,7 @@ export class Session {
     const allowed = how.startsWith("allowed"), { event } = ask.hook;
     if (how === "none" || (allowed && prompt(event.toolCall, event)?.at !== ask.at)) return this.leave(ask); // a link leads elsewhere by now
     this.asks.delete(id);
+    this.here = false;
     if (how === "allowed-session" && ask.key) this.allowed.add(ask.key);
     ask.hook.answer(allowed ? { ...ALLOWED, ...ask.also } : how === "answered" ? { decision: "deny", reason: answered(answers) } : how === "stopped" ? STOPPED : DENIED);
     this.share.settled(id, "applied", ask.call);
@@ -372,16 +383,25 @@ export class Session {
   // before their fingers rest, though, or it would take what they type for an answer.
   keys() {
     const key = lastKey(this.tty);
-    if (Date.now() - key > this.times.still) for (const a of this.asks.values()) if (!a.left && a.since && a.since !== key) this.leave(a);
+    if (Date.now() - key > this.times.still) for (const a of this.asks.values()) if (!a.left && a.since && a.since !== key) {
+      this.leave(a);
+      this.here = true;
+    }
+  }
+
+  // Whoever works at the computer needn't press a key for each prompt. But once they are away, the next one has to reach their phone: it can't answer
+  // one that is open there.
+  get near() {
+    return this.both && this.here && Date.now() - lastKey(this.tty) < this.times.near;
   }
 
   // Even what the phone has allowed can make agy ask at the computer: a rule of the person's own says so, or it is a file that agy
   // guards. No hook hears of that. But then the call doesn't come back, and the phone should know why nothing happens.
-  expect({ conversationId, toolCall: { id, name, args = {} } }) {
+  expect({ conversationId, toolCall: { id, name, args = {} } }, at = 0) {
     if (!this.away) return;
     const { file, other } = this.times, ms = name === "run_command" ? file + (Number(args.WaitMsBeforeAsync) || 0) : /^(read|write|edit)_file$/.test(name) ? file : other;
     const what = name === "read_file" && pictured(pathOf(args.Path)) ? "the picture from the phone" : args.CommandLine || args.Path || args.ToolName || name;
-    const timer = setTimeout(() => this.log.note(`Nothing has come of this yet: ${what}. Antigravity may be asking about it at the computer. A rule of yours can make it, or a file that it guards.`), ms);
+    const timer = setTimeout(() => this.log.note(`Nothing has come of this yet: ${what}. Antigravity may be asking about it at the computer.${at ? "" : " A rule of yours can make it, or a file that it guards."}`), at || ms);
     this.calls.set(`${conversationId} ${id}`, { conversationId, timer });
   }
 
@@ -450,6 +470,7 @@ export class Session {
   // agy takes it before its next step, however long this one lasts. If it doesn't come to that, `giveBack` says so. A hook can only give it words, so
   // there is a line for each picture.
   message({ id, text, pictures = [] }) {
+    this.here = false;
     if (this.held?.over || (!this.away && !this.both && this.atRest)) throw new Error("agy waits at the computer");
     this.mail.push({ id, text: told(text, pictures.map((p) => p.path)) });
     if (this.held) this.hand(this.held);

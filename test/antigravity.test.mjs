@@ -20,7 +20,7 @@ import { Agy, RUN, SUBAGENT } from "./support/antigravity/agy.mjs";
 import { jpegHead, like, pictureId, png } from "./support/pictures.mjs";
 
 const PLUGIN = path.join(ROOT, "adapters", "antigravity", "plugin"), BIN = path.join(ROOT, "bin", "slash-rc.mjs");
-const TIMES = { look: 60, quiet: 120, report: 40, ring: 500, arm: 1000, lost: 1200, file: 400, still: 200 };
+const TIMES = { look: 60, quiet: 120, report: 40, ring: 500, arm: 1000, near: 900, lost: 1200, file: 400, still: 200 };
 let d, dir, n = 0;
 const sessions = [], daemons = [];
 test.before(async () => { d = await Daemon.start(); dir = fs.realpathSync(tempDir()); });
@@ -1372,9 +1372,8 @@ async function both(answer = "yes") {
 }
 
 test("with the bell, agy is at its prompt, and both the terminal and the phone start turns there", async () => {
-  const { agy, p, bell, idle, talk, sid } = await both(), from = () => talk().slice(3);
+  const { agy, p, bell, idle, talk, sid } = await both(), from = () => talk().slice(4); // behind the end of that turn
   assert.match(agy.screen[0], /Antigravity asks you next whether it may run slash-rc's bell\.sh\. Say yes, and this terminal and your phone both work, at any time\./);
-  assert.doesNotMatch(agy.screen[0], /waits for your phone/);
   await until(() => talk().at(-1) === "assistant: Ready.", "the reply");
   assert.deepEqual(talk().map((t) => t.split(",")[0]), ["user: /slash-rc", "tool: run_command running", "assistant: Ready."]);
   assert.equal(p.sessions.get(sid).state, "idle");
@@ -1417,6 +1416,15 @@ test("with the bell, a prompt goes to the phone whoever began the turn, and a ke
   (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
   await idle();
   assert.equal(how(a), "allowed-computer");
+
+  // Somebody is there, so the next one opens there at once. Later nobody may be.
+  agy.model.push({ calls: [RUN("npm start")] }, "Fine.");
+  agy.type("Start it");
+  press();
+  (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
+  await idle();
+  assert.equal(p.records("ask").length, 2, "the phone wasn't asked");
+  await sleep(1000);
   agy.model.push({ calls: [RUN("rm -r dist")] });
   agy.type("Clean up");
   await p.answer(await ask(), { decision: "deny" });

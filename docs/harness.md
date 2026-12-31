@@ -12,7 +12,9 @@ adapter's side, for adapters written in JavaScript), `lib/harness/command.mjs` (
 
 1. **Let a person type `/slash-rc`**, or whatever comes closest in that tool, and show them the answer.
 2. **Follow the conversation**: messages, replies, tool calls, the start and end of a turn.
-3. **Put a message from a phone into the live session**, as if its owner had typed it there.
+3. **Put a message from a phone into the live session**, as if its owner had typed it there, also while the tool waits at its prompt. What stands
+   in the input line there is neither sent nor lost. If the tool can only be woken by a command of its own, the person allows that one in the
+   tool, by the tool's rules: the adapter doesn't.
 4. **Pass on permission prompts, plans and questions while the tool's own prompt stays open.** The first valid answer wins, wherever it
    comes from. Where a tool can't show both, whoever is at the computer comes first: see `alone` below.
 5. **Stop the turn** when a phone asks for it, or refuses something.
