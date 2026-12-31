@@ -213,6 +213,7 @@ public final class Account {
     } catch is Closed {} catch let e as LinkError {
       if let next = Date(day: e.data["next"]) { nextName = next }
       nameProblem = switch e.code {
+      case "taken" where e.data["why"].text == "unfit": "That name can’t be used. Pick another one."
       case "taken": "You can’t have that one. Try another."
       case "soon": waitsForName ?? e.message
       default: e.message
