@@ -36,7 +36,10 @@ test("a user name: picked as somebody types it, refused in words, changed after 
   for (const bad of ["", "ab", "ada--l", "-ada", "a".repeat(21), "Zoë"]) assert.equal(await p.do("pick a name", { name: bad }), false, bad);
   assert.deepEqual([(await name(p)).problem, a.heard], ["It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.", []], "nobody is asked about what can't be one");
   assert.deepEqual([await p.do("pick a name", { name: "bob" }), (await name(p)).problem], [false, "You can’t have that one. Try another."]);
-  assert.deepEqual([await p.do("pick a name", { name: "apple" }), (await name(p)).problem], [false, "You can’t have that one. Try another."], "one that nobody can have looks the same");
+  assert.deepEqual([await p.do("pick a name", { name: "apple" }), (await name(p)).problem], [false, "That name can’t be used. Pick another one."], "one that nobody can have");
+  a.instead = { "POST /v1/handle": (_, res) => res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: { code: "taken" } })) };
+  assert.deepEqual([await p.do("pick a name", { name: "apple" }), (await name(p)).problem], [false, "You can’t have that one. Try another."], "a service from before doesn't say why");
+  a.instead = {};
   assert.deepEqual([await p.do("pick a name", { name: " @Ada " }), await name(p)], [true, { handle: "ada", offers: false, waits: `You can change it again ${day(a, 7)}.`, problem: null }]);
   assert.deepEqual([await p.do("pick a name", { name: "ada-l" }), await name(p)], [false, { handle: "ada", offers: false, waits: `You can change it again ${day(a, 7)}.`, problem: `You can change it again ${day(a, 7)}.` }]);
   a.heard.length = 0;
@@ -196,5 +199,5 @@ test("a sign-in that was ended elsewhere: the names are gone with it, and somebo
 test("the page of the account says the same in the browser", () => {
   const read = (file) => fs.readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll("’", "'"), page = read("accounts/src/pages.mjs"), kit = ["People", "Account"].map((file) => read(`ios/Kit/Sources/SlashRCKit/Model/${file}.swift`)).join("");
   for (const words of ["That's you.", "Pick a user name of your own first.", "20 of your requests are open. Take one back first.", "You're connected with 50 people, and there is no room for more.", "They're connected with 50 people, and there is no room for more.",
-    "It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.", "You can't have that one. Try another.", "You picked one not long ago, before you deleted your account.", "Deleted account"]) assert.deepEqual([page.includes(words), kit.includes(words)], [true, true], words);
+    "It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.", "You can't have that one. Try another.", "That name can't be used. Pick another one.", "You picked one not long ago, before you deleted your account.", "Deleted account"]) assert.deepEqual([page.includes(words), kit.includes(words)], [true, true], words);
 });
