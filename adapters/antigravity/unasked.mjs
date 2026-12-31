@@ -11,24 +11,21 @@ import { lastKey, terminalOf } from "../../lib/process.mjs";
 export const STILL = process.platform === "linux" ? 9e3 : 2e3;
 
 export const NOBODY = "The user's phone was asked about this, and nobody allowed it.";
-const ASKS = new Set([undefined, "", "request-review", "proceed-in-sandbox", "strict"]);
 
 // Where agy keeps its things, by the path of a transcript in there.
 export const rootOf = (transcriptPath) => String(transcriptPath).split(`${path.sep}brain${path.sep}`)[0];
 
-function argsOf(pid) {
-  try { return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" "); } catch { /* not on Linux */ }
-  return execFileSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
-}
-
-// Whether agy asks when a hook tells it to. It does in every mode but `always-proceed`, which it has from its settings, where /config writes it down at once,
-// or from how it was started. If that can't be told, it counts as one that doesn't.
+// Whether agy asks when a hook tells it to. It does in every mode but `always-proceed`, which it has from how it was started, or from its
+// settings. It reads those when it starts. So a file that has changed since then says nothing about this agy, and what can't be told counts as no.
 export function asks(agy, transcriptPath) {
   try {
-    if (/(^|\s)--?(dangerously-skip-permissions|settings|remote-agent)\b/.test(argsOf(agy))) return false;
-    let text = "{}";
-    try { text = fs.readFileSync(path.join(rootOf(transcriptPath), "settings.json"), "utf8"); } catch (e) { if (e.code !== "ENOENT") return false; }
-    return ASKS.has(JSON.parse(text).toolPermission);
+    const now = Date.now(), said = execFileSync("ps", ["-ww", "-o", "etime=", "-o", "args=", "-p", String(agy)], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
+    const [, days = 0, hours = 0, minutes, seconds, args] = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.*)/s.exec(said);
+    if (/(^|\s)--?(dangerously-skip-permissions|settings|remote-agent)\b/.test(args)) return false;
+    const began = now - 1000 * (((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds) + 1); // no later than it did
+    const file = path.join(rootOf(transcriptPath), "settings.json"), { toolPermission = "" } = JSON.parse(fs.readFileSync(file, "utf8"));
+    if ([fs.statSync(file), fs.lstatSync(file)].some((s) => Math.max(s.mtimeMs, s.ctimeMs) >= began)) return false;
+    return ["", "request-review", "proceed-in-sandbox", "strict"].includes(toolPermission);
   } catch {
     return false;
   }
@@ -38,7 +35,7 @@ export function asks(agy, transcriptPath) {
 export function unasked({ transcriptPath, toolCall }, agy) {
   if (toolCall.name === "ask_question") return {};
   if (asks(agy, transcriptPath)) return { decision: "force_ask", reason: "Your phone was asked about this, and nobody has answered there." };
-  return { decision: "deny", reason: `${NOBODY} Antigravity can't ask in the terminal, because its tool permission is always-proceed or can't be told. So this wasn't done. Don't try it again or in another way: tell the user, who can ask for it again.` };
+  return { decision: "deny", reason: `${NOBODY} Antigravity can't ask in the terminal, because its tool permission is always-proceed or can't be told. So this wasn't done, and nothing like it is until the user writes the next prompt. Tell them.` };
 }
 
 // Until nobody types at the terminal of this agy.
@@ -56,35 +53,16 @@ export function restOf(tty, still) {
   return left > 0 && left <= still + 1000 ? left : 0;
 }
 
-// Whether a conversation is the one that the terminal shows. A key says nothing about one that somebody has left with /clear: that works on in the background,
-// and its prompts open where nobody sees them. No hook tells. But agy writes down what is typed, and in which conversation, in history.jsonl. If
-// that says nothing about this one, it isn't in front as far as anybody knows, and its prompts stay on the phone.
-const LEAVES = /^\/(clear|new|resume|switch|conversations?|fork|branch|agents?)\b/;
-
-export class Front {
-  constructor(transcriptPath, sid) {
-    Object.assign(this, { file: path.join(rootOf(transcriptPath), "history.jsonl"), sid, at: -1, rest: "", front: false });
-  }
-
-  get is() {
-    let fd;
-    try {
-      fd = fs.openSync(this.file, "r");
-      const { size } = fs.fstatSync(fd);
-      if (this.at < 0 || size < this.at) Object.assign(this, { at: Math.max(0, size - 4e6), rest: "" });
-      const more = Buffer.alloc(size - this.at);
-      this.at += fs.readSync(fd, more, 0, more.length, this.at);
-      const lines = (this.rest + more.toString("latin1")).split("\n"); // only names and commands matter here, and a sign may be cut in two
-      this.rest = lines.pop();
-      for (const line of lines) if (line.includes(this.sid)) {
-        const { conversationId, display, type } = JSON.parse(line);
-        if (conversationId === this.sid) this.front = !(type === "slash_command" && LEAVES.test(display));
-      }
-    } catch {
-      this.front = false;
-    } finally {
-      if (fd !== undefined) fs.closeSync(fd);
-    }
-    return this.front;
+// Whether a conversation is the one that the terminal shows. A key says nothing about one that somebody has left with /clear or in the list of agents: that
+// works on in the background, and its prompts open where nobody sees them. No hook tells. But agy keeps a file open for the one that it shows. If that
+// can't be seen, it isn't in front as far as anybody knows, and its prompts stay on the phone.
+export function inFront(agy, transcriptPath, sid) {
+  const file = path.join("presence", `${sid}.lock`);
+  try {
+    if (process.platform === "linux") return fs.readdirSync(`/proc/${agy}/fd`).some((fd) => { try { return fs.readlinkSync(`/proc/${agy}/fd/${fd}`).endsWith(`/${file}`); } catch { return false; } });
+    // By its number: there can be a second agy.
+    return execFileSync("/usr/sbin/lsof", ["-nPw", "-a", "-p", String(agy), "-Fn", "--", path.join(rootOf(transcriptPath), file)], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).includes("\nn");
+  } catch {
+    return false;
   }
 }

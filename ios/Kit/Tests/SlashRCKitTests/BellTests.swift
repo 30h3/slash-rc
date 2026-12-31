@@ -57,4 +57,15 @@ private final class Full: KeyStore, @unchecked Sendable {
     #expect(system.isOn && bell.words == "On for now. This iPhone couldn't keep that, so they are off again when the app starts.")
     #expect(try await start().1.state == .off)
   }
+
+  @Test("in front, somebody else's computer can only say that something is shared, whatever it rings with") func foreign() async throws {
+    let (phone, bell, _) = try await start(), marks = [Bytes(repeating: 1, count: 8), Bytes(repeating: 2, count: 8)]
+    for (mark, owner) in zip(marks, [nil, "bob"]) {
+      var entry = Entry(name: "x", keys: .cloud(CloudKeys(relay: "wss://relay.example.org/v1", origin: "https://app.example.org", room: "R\(mark[0])", id: "bbbbbbbbbbbb", key: .random(32), route: .random(32), peer: .random(32), psk: .random(32))))
+      (entry.owner, entry.ring) = (owner, Bell.Ring(mark: mark, key: "key \(mark[0])"))
+      phone.add("c\(mark[0])", entry)
+    }
+    let shown = marks.map { mark in [Bell.News.attention, .suggested, .shared].map { bell.shows(mark.b64u, about: $0) } }
+    #expect(shown == [[true, true, true], [false, false, true]])
+  }
 }

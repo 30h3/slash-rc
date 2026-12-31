@@ -270,6 +270,25 @@ test("a phone that was unpaired while it was away: it says so, and is paired ane
   assert.deepEqual(headings.map((h) => [h.on === on, h.spare, /^127\.0\.0\.1:\d+, paired \d/.test(h.mark)]).sort(), [[false, false, true], [true, false, true]]);
 });
 
+test("a real relay says which limit it was, and the app says that", { skip }, async (t) => {
+  const w = await World.start(t, { cloud: true, open: false }), { p } = w, { relay } = w.rig;
+  const [room] = relay.rooms.values(), says = (words, what) => until(async () => { const { state, trouble } = await p.computer(); return state === "down" && words.test(trouble); }, what, 25e3);
+  const empty = () => { for (const b of [room.rest, ...room.own.values()]) b.left = -100; };
+  empty();
+  await p.do("retry");
+  await says(/^Many connections at once\. Trying again within a minute\.$/, "too many calls");
+  for (const b of [room.rest, ...room.own.values()]) b.left = 5;
+  await p.do("retry");
+  await p.live();
+  relay.usage.set(room.ticket || room.id, 1e12);
+  await p.do("visible", { visible: false }); // whatever it says next is too much
+  await says(/^This computer has sent all that it can through slash-rc Cloud today\. It goes on after midnight UTC\. This phone keeps trying\.$/, "the day's amount, on an open connection");
+  empty();
+  await p.do("retry");
+  await sleep(1000);
+  await says(/ today\. It goes on after midnight UTC\./, "the same as it calls");
+});
+
 test("the same keys in use twice: the newer one has the connection, and the older can take it back", { skip }, async (t) => {
   const w = await World.start(t, { cloud: true, open: false }), { p } = w;
   const { entry } = p.news.find((m) => m.e === "added"), twin = new Phone();

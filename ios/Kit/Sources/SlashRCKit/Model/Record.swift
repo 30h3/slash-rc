@@ -31,6 +31,9 @@ public struct Record: Identifiable, Sendable, Equatable {
   /// Where a message came from: "terminal", "phone", "chat" or "peer".
   public var via: String { json["via"].text ?? "" }
 
+  /// Whose words a message has, if somebody has sent on what a guest suggested: their user name, or for another guest "somebody else". Only the computer says so.
+  public var author: String? { json["author"].text.map(\.brief).flatMap { $0.isEmpty ? nil : $0 } }
+
   /// The same in words, for a message that is part of the conversation.
   public var origin: String { ["phone": "from a phone", "chat": "from a chat app", "peer": "from another session"][via] ?? "typed at the computer" }
 

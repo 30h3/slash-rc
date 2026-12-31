@@ -25,7 +25,7 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | **[GitHub Copilot CLI](adapters/copilot/README.md)** | `copilot plugin marketplace add 30h3/slash-rc`, then `copilot plugin install slash-rc@slash-rc` | `/settings experimental on` once, then `/slash-rc` |
 | **[Antigravity CLI](adapters/antigravity/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install antigravity` | `/slash-rc`, and yes to its `bell.sh`. A prompt opens where you last were, and a key brings it from your phone to the computer |
 | **[Hermes Agent](adapters/hermes/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install hermes` | `/slash-rc` |
-| **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.5.0` | `/slash-rc` |
+| **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.6.0` | `/slash-rc` |
 
 Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code in a terminal; what it says about phones, Cloud and chat apps goes for every tool.
 
@@ -192,7 +192,7 @@ The iPhone app has it, too, from the next build on. So far that has been tried o
 
 You can share a session with somebody else. They get it from then on, or with everything so far, and can't send, allow or stop anything. That takes slash-rc Cloud, and an account for both of you.
 
-In the web app, for both of you. New, and tested with a browser, a relay and an account service on one computer, not yet between two people.
+In the web app, and in the iPhone app from version 0.6.0 on. New, and tested with browsers, a simulated iPhone, a relay and an account service on one computer, not yet between two people.
 
 1. Under **Connections**, then **People**, each of you picks a user name, and one asks the other to connect.
 2. Their phone shows a 6-digit number: they tap you there, then **Show a number**. Take it from them in person or on the phone, tap them on yours, and type it under **Let bob in**. That is once for each phone.

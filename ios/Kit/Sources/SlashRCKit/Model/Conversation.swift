@@ -9,12 +9,18 @@ public final class Conversation: Identifiable {
     case said(Record) // a reply, a message, a note or the end of a turn
     case steps([Record]) // calls of tools, one after another
     case message(Message)
+    case order(Order) // another model, or a command, from a phone
+    case suggestion(Suggestion) // a guest's own
+    case asked(Record) // for a guest: that something was asked, and not what
 
     public var id: String {
       switch self {
       case .said(let r): r.id
       case .steps(let calls): "steps-\(calls[0].id)"
       case .message(let m): m.id
+      case .order(let o): "order-\(o.id)"
+      case .suggestion(let s): "suggestion-\(s.id)"
+      case .asked(let r): r.id
       }
     }
   }
@@ -28,6 +34,8 @@ public final class Conversation: Identifiable {
   /// This phone's copy is up to date on the connection that is open now.
   package internal(set) var synced = false
   package internal(set) var copy: SessionCopy
+  /// What there is to choose from here, once somebody has asked for it (Orders.swift).
+  public internal(set) var menu: SessionMenu?
   /// The latest turn was stopped, here or there: the session waits to be told what to do instead.
   public private(set) var stopped = false
   private var isRunning = false // a step
@@ -99,6 +107,7 @@ public final class Conversation: Identifiable {
   func showCards() { showCards(copy.inOrder.filter { $0.kind == .ask }) }
 
   private func showCards(_ asks: [Record]) {
+    if isGuest { return } // nothing here is theirs to answer
     for r in asks {
       if let card = cards.first(where: { $0.id == r.id }) { card.heard(r) } else if r.state == "open", !making.contains(where: { $0.id == r.id }) { // if not, it was over before this phone saw it
         making.append(r)
@@ -249,7 +258,7 @@ public final class Conversation: Identifiable {
   /// The pictures that go along with it, in the order in which they were chosen. One without anything to show is being made ready.
   public var pictures: [Picture] { computer.drafts[id]?.pictures ?? [] }
   /// Whether pictures can go along with what is written now. Where words are no answer, or secret ones, there is no place for them.
-  public var takesPictures: Bool { noPictures == nil && !isDeaf }
+  public var takesPictures: Bool { !isGuest && noPictures == nil && !isDeaf }
   /// Why none can go along with what is written now.
   private var noPictures: String? { neverPictures ?? open.flatMap { $0.box.purpose == .none ? $0.box.line : $0.box.takesPictures ? nil : "This question takes no pictures." } }
   /// The same, if none can go to this session at all.
@@ -307,9 +316,10 @@ public final class Conversation: Identifiable {
   }
 
   /// The tool takes no messages from a phone. An answer doesn't go the way that messages go. And nothing gets to a session that is closed.
-  public var isDeaf: Bool { session?.isClosed == true || (session?.listens == false && open?.box.purpose != .answer) }
-  public var hint: String { (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
+  public var isDeaf: Bool { isGuest ? session?.shared?.suggests != true : session?.isClosed == true || (session?.listens == false && open?.box.purpose != .answer) }
+  public var hint: String { isGuest ? "Suggest something to \(session?.shared?.owner ?? "")" : (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
   public var canSend: Bool {
+    if isGuest { return ready && !isBlank && noSuggesting == nil }
     guard ready, !isWaiting, !isDeaf, !isBlank, pictures.isEmpty || (noPictures == nil && spare >= 0), pictures.allSatisfy({ $0.whole != nil }) else { return false }
     return open.map { $0.box.purpose != .none && $0.canTell } ?? true
   }
@@ -322,7 +332,8 @@ public final class Conversation: Identifiable {
   public var isBlank: Bool { draft.allSatisfy(\.isWhitespace) && pictures.isEmpty }
   /// What sending does, for the button that has only a sign.
   public var sends: String {
-    switch open?.box.purpose {
+    if isGuest { return "Suggest" }
+    return switch open?.box.purpose {
     case .deny: "Deny and send"
     case .answer: "Send answer"
     default: "Send"
@@ -330,11 +341,12 @@ public final class Conversation: Identifiable {
   }
   /// The box to write in has one button. It sends what is written there; while nothing is, it stops the turn that runs. While a request is
   /// open it only sends: what stops the turn is with that. And nobody stops subagents that go on after a turn from here.
-  public var stops: Bool { session?.isBusy == true && isTurn && open == nil && (isBlank || isDeaf) }
+  public var stops: Bool { !isGuest && session?.isBusy == true && isTurn && open == nil && (isBlank || isDeaf) }
 
   /// The line above the message box: what becomes of what is written there.
   public var note: String? {
     guard ready, let session else { return nil }
+    if isGuest { return noSuggesting }
     if session.isClosed { return "This session is closed: nothing can be sent to it." }
     if isDeaf, !session.deaf.isEmpty { return session.deaf } // the computer knows why
     if isDeaf { return "This \(tool.app) can't take messages from a phone\(tool.id == "claude" ? ": that needs version 2.1.224 or later" : ""). You can follow it and answer its prompts." }
@@ -372,6 +384,11 @@ public final class Conversation: Identifiable {
     self.doubt = nil
     guard canSend || doubt != nil, let draft = computer.drafts[id] else { return }
     let text = draft.words.trimmingCharacters(in: .whitespacesAndNewlines)
+    if isGuest {
+      computer.drafts[id] = nil
+      _ = await computer.suggest(text, to: id, epoch: copy.epoch)
+      return
+    }
     if open?.box.purpose == .deny, Words.isVerdict(text) {
       return computer.say(Toast(title: "Nothing was sent", text: "A yes or no in words doesn't count here. Use the buttons, or write what \(tool.who) should do instead."))
     }

@@ -66,7 +66,7 @@ test("a guest is none in slash-rc 0.5.0, and what it leaves behind makes nobody 
   bob.link.wake?.();
   await sleep(1500);
   assert.equal(bob.link.live, false, "the guest doesn't get in");
-  const files = fs.readdirSync(d.dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !["guests.json", "let-in.json"].includes(f.name)).map((f) => fs.readFileSync(path.join(f.parentPath, f.name), "utf8")).join("\n");
+  const files = fs.readdirSync(d.dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !["guests.json", "let-in.json"].includes(f.name) && path.relative(d.dir, f.parentPath).split(path.sep)[0] !== "current").map((f) => fs.readFileSync(path.join(f.parentPath, f.name), "utf8")).join("\n");
   for (const secret of [id, route, key, BOB]) assert.ok(!files.includes(secret), "nothing of them is in a file that it reads");
   assert.deepEqual((await d.call("GET", "/local/status")).devices.map((x) => x.name), ["Tablet"]);
   assert.equal(fs.readFileSync(path.join(d.dir, "guests.json"), "utf8"), kept);

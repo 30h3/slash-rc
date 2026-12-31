@@ -137,6 +137,7 @@ test("“Manage … from this phone”: the iPhone shows a number, and once that
   await until(async () => (await p.computers()).find((c) => c.from === p.on && c.state === "live"), "the way through Cloud", 15e3);
   const says = async (ask = true) => { await p.do("connections", { ask }); await sleep(200); return p.do("connections"); };
   assert.equal((await says()).limited, true);
+  const rounds = async () => (await p.computers()).map((c) => c.round), before = await rounds();
   await p.do("own number");
   const { own } = await says();
   assert.match(own.number, /^\d{6}$/);
@@ -149,6 +150,9 @@ test("“Manage … from this phone”: the iPhone shows a number, and once that
   await until(async () => !(await p.do("connections")).own, "the computer to say so by itself");
   assert.ok((await p.toasts()).some(([x]) => x === "This phone manages studio now"));
   assert.deepEqual([(await p.do("connections")).limited, (await p.do("places", { sid: "atlas" })).lines.map(([id]) => id)], [false, ["phones", "rest"]]);
+  // What it may from now on came with an event, on both ways and on the connections that were there.
+  await sleep(3500);
+  assert.deepEqual([(await p.do("own and shared")).takes, await rounds(), (await p.computers()).every((c) => c.manages)], [[[true, true]], before, true]);
 });
 
 test("no number without a computer in the account, and a phone that another one has let in is said until somebody has looked, also after the app has started anew", { skip }, async (t) => {

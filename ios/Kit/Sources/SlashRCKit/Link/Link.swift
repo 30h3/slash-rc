@@ -54,7 +54,7 @@ public class Link {
   static let quiet = Duration.seconds(50) // the computer speaks at least every 20 to 25 s; silence past this means the connection is dead
   static let hereEvery = Duration.seconds(25) // how often an open, visible app says so
   static let longest = Duration.seconds(20) // between tries, before the random part
-  static let setup = Duration.seconds(12) // for the computer to greet this phone
+  static let setup = Duration.seconds(15) // for the computer to greet this phone. A relay holds a call that comes too early for up to 12 of them
   static let slept = Duration.seconds(20) // nothing runs while a phone sleeps, so this long without a tick was a sleep
   static let api = 1
 
@@ -154,7 +154,8 @@ public class Link {
       tries += 1
       // A computer that is asked too often by a phone that it doesn't know says only that, after a while.
       let isRefused = known?.code == "unpaired" || (known?.code == "throttled" && status.state == .refused)
-      set(isRefused ? .refused : tries > 3 || known?.code == "blocked" ? .down : .retry, known?.message ?? "", known?.code ?? "")
+      // What a limit says is said at once: the next try is up to a minute away.
+      set(isRefused ? .refused : tries > 3 || ["blocked", "limit"].contains(known?.code) ? .down : .retry, known?.message ?? "", known?.code ?? "")
       if !hurry { await pause(isRefused ? Self.longest : max(min(Self.longest, .milliseconds(500 << min(tries, 8))) * (0.5 + random() / 2), known?.wait ?? .zero)) }
       hurry = false
     }

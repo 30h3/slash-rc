@@ -40,6 +40,7 @@ package extension JSON {
   var int: Int? { number.flatMap { Int(exactly: $0) } }
   var bool: Bool? { if case .bool(let v) = self { v } else { nil } }
   var list: [JSON] { if case .list(let v) = self { v } else { [] } }
+  var isList: Bool { if case .list = self { true } else { false } }
   var isNull: Bool { self == .null }
   var isObject: Bool { if case .object = self { true } else { false } }
   var members: [Member] { if case .object(let o) = self { o.members } else { [] } }

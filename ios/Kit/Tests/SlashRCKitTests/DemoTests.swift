@@ -121,6 +121,59 @@ import Testing
     #expect(c.items.contains { if case .said(let r) = $0 { r.ending == "Stopped" } else { false } })
   }
 
+  // MARK: Sharing
+
+  private func user(_ c: Conversation, _ text: String) async throws -> Record {
+    try await until("“\(text)” in the conversation") { c.items.lazy.compactMap { if case .said(let r) = $0, r.kind == .user, r.text == text { r } else { nil } }.first }
+  }
+
+  @Test("somebody watches and suggests something: it goes as theirs, or as one's own") func suggested() async throws {
+    let c = try await open("login"), one = try #require(c.suggestions.first)
+    #expect(c.top.words == "Connected · anna is watching" && !c.top.isCall)
+    #expect(await c.accept(one, from: .them) == .done)
+    #expect(try await user(c, one.text).origin(for: nil) == "anna, sent on by you")
+    #expect(c.suggestions.isEmpty)
+  }
+
+  @Test("whoever watches is in and out by a tap, and a session has the name that one gives it") func sharing() async throws {
+    let c = try await open("release"), place = try #require(phone.place)
+    phone.connections(of: c.computer).ask()
+    let anna = try await until("whom to share with") { phone.candidates(for: place).first }
+    #expect(anna.isIn && anna.watches == nil && c.session?.title(forGuests: false) == "Example tool session")
+    #expect(await phone.share(place, with: anna.id, everything: true) == .done)
+    #expect(try await until("anna to watch") { c.session?.watchers.first }.words == "Watching now. Sees everything")
+    #expect(await phone.rename(place, to: "For Friday") == .done)
+    #expect(try await until("the name") { c.session?.given } == "For Friday")
+    #expect(await phone.unshare(place, with: anna.id) == .done)
+    _ = try await until("anna to be out") { c.session?.watchers.isEmpty == true ? true : nil }
+  }
+
+  @Test("models and commands: one asks first, and leads to the new conversation") func orders() async throws {
+    let c = try await open("login")
+    #expect(await c.loadMenu() == .done)
+    let menu = try #require(c.menu)
+    #expect(menu.isUsed("opus") && !menu.isUsed("sonnet"))
+    #expect(await c.use(model: "sonnet") == .done)
+    #expect(try await until("the other model") { c.orders.last?.state == .done ? c.orders.last?.words : nil } == "Sonnet 5 is in use now.")
+    let clear = try #require(menu.commands.first { $0.name == "clear" })
+    #expect(await c.run(clear) == .asks(clear.warning!))
+    #expect(await c.run(clear, knows: true) == .done)
+    _ = try await until("the new conversation") { phone.place?.session == "login-new" ? true : nil }
+  }
+
+  @Test("a session of somebody else's: only to watch, and to suggest something") func watching() async throws {
+    _ = try await until("what ben shares") { phone.sharedRows.first }
+    phone.place = phone.sharedRows[0].id
+    let c = try await until("the conversation") { phone.conversation?.ready == true ? phone.conversation : nil }
+    #expect(c.isGuest && c.top.words == "Shared by ben · live" && c.begins == "You see the session from here on" && c.hint == "Suggest something to ben")
+    c.draft = "Is there a train?"
+    await c.send()
+    #expect(try await until("it to wait") { c.suggestions.first }.words("ben") == "Waiting for ben")
+    #expect(try await user(c, "Is there a train?").origin(for: c.session?.shared) == "you, sent on by ben")
+    #expect(!c.talk.contains { if case .suggestion = $0 { true } else { false } }, "the message is in its place")
+    #expect(!phone.rows.contains { $0.session.id == "trip" })
+  }
+
   // MARK: Pictures
 
   /// A grey one, as a file that the phone takes a moment to read.

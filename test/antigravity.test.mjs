@@ -12,7 +12,7 @@ import { Bell, COMMAND } from "../adapters/antigravity/bell.mjs";
 import { atATerminal } from "../adapters/antigravity/main.mjs";
 import { Log, notes, prompt, typed } from "../adapters/antigravity/records.mjs";
 import { Session, forThePhone } from "../adapters/antigravity/session.mjs";
-import { Front, asks, unasked } from "../adapters/antigravity/unasked.mjs";
+import { NOBODY, asks, inFront, unasked } from "../adapters/antigravity/unasked.mjs";
 import { letIn, yoursNow } from "../lib/cloud/words.mjs";
 import { P } from "../lib/paths.mjs";
 import { told as behind } from "../lib/pictures.mjs";
@@ -49,8 +49,8 @@ function antigravity(daemon = d, pid = process.pid, bell = NO_BELL) {
       const command = typed(event), step = { event, over: false, answer(a) { if (!step.over) { step.over = true; resolve(a); } } };
       steps.set(event, step);
       if (typeof command === "string") Object.assign(event, { command, agy: pid });
-      if (typeof command === "string" && (!it.s || it.s.done)) sessions.push(it.s = new Session(sid, { line: { sock: daemon.sock, start: async () => {} }, times: TIMES, terminal: async () => tty, bell }));
-      if (!it.s || (it.s.done && !it.s.lingers)) return step.answer({});
+      if (typeof command === "string" && (!it.s || it.s.done)) sessions.push(it.s = new Session(sid, { line: { sock: daemon.sock, start: async () => {} }, times: TIMES, terminal: async () => tty, bell, instead: ({ toolCall }) => (toolCall.name === "ask_question" ? {} : it.agy.honest ? { decision: "force_ask" } : { decision: "deny", reason: NOBODY }) }));
+      if (!it.s || it.s.done) return step.answer({});
       it.s.take(step);
     }),
     drop(event) { const step = steps.get(event); if (!step.over) { step.over = true; it.s?.dropped(step); } },
@@ -852,6 +852,11 @@ test("two subagents that ask for the same thing at once: each gets its own answe
   assert.deepEqual((await Promise.all(said)).map((a) => a.decision), ["force_ask", "deny"]);
   await one("PostToolUse", { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "call_1" }, result: "fine", error: "" }); // allowed at the computer
   assert.deepEqual([await closed(of("One")), await closed(of("Two"))], ["allowed-computer", "denied"]);
+  const again = wants(one), its = await card();
+  await p.answer(its, { decision: "leave" });
+  await again;
+  await one("PostToolUse", { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "call_1" }, result: "", error: "it didn't come to that" });
+  assert.equal(await closed(its), "computer", "nobody can say that it was allowed");
   for (const helper of [one, two]) { await helper("PostInvocation"); await helper("Stop"); }
   await idle();
 });
@@ -1186,7 +1191,7 @@ function computer() {
   const env = { PATH: [bin, ...others].join(path.delimiter), HOME: home, SLASH_RC_HOME: state, LANG: "en_US.UTF-8" };
   const script = (name, text) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
   fs.mkdirSync(bin);
-  script("ps", `case "$*" in *-A*) cat '${table}';; *) exec /bin/ps "$@";; esac`);
+  script("ps", `case "$*" in *-A*) cat '${table}';; *etime*) echo "00:00 agy";; *) exec /bin/ps "$@";; esac`);
   return {
     home, state, env, script, table, config: path.join(home, ".gemini", "config"),
     cli: (...args) => { const r = spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env }); return { status: r.status, said: r.stdout + r.stderr }; },
@@ -1253,6 +1258,7 @@ async function installed(t, command = (of) => of, { vars = {}, pairFrom = ["127.
     }),
     drop: (event) => process.kill(-running.get(event).pid, "SIGKILL"),
   });
+  fs.writeFileSync(path.join(work, "antigravity-cli", "settings.json"), "{}");
   const terminal = (tty) => fs.writeFileSync(table, `${process.pid} 1 ${tty} agy\n`);
   terminal("ttys001");
   const beside = () => JSON.parse(fs.readFileSync(path.join(state, "on", `${sid}.json`), "utf8")).pid; // the process that follows the session
@@ -1546,37 +1552,45 @@ for (const [what, end] of Object.entries(ENDS)) test(`nobody has allowed it on t
   if (what === "a key") assert.equal(p.view.recs.get(a.id).how, "allowed-computer");
 
   // In always-proceed no hook can make it ask.
-  const other = await both();
+  const other = await both(), wrote = () => fs.readFileSync(other.agy.file, "utf8");
   Object.assign(other.agy, { unasked: true, honest: false });
-  fs.writeFileSync(path.join(other.agy.dir, "antigravity-cli", "settings.json"), '{ "toolPermission": "always-proceed" }');
-  const call = RUN("npm run refused");
-  other.agy.model.push({ calls: [call] }, { calls: [RUN("npm run again")] }, "Fine.");
+  other.agy.model.push({ calls: [RUN("npm run refused"), RUN("npm run refused too")] }, "Fine.");
   await other.p.send("Go on");
   const b = await until(() => other.p.asks()[0], "the prompt");
   await end(other);
   await until(() => !other.agy.loop, "the end of the turn");
-  assert.equal(has(other), 2, "the model can't try it again");
-  const wrote = fs.readFileSync(other.agy.file, "utf8");
-  assert.match(wrote, /tool call denied by pre-tool hook: The user's phone was asked about this, and nobody allowed it\./);
-  assert.doesNotMatch(wrote, /fine/);
+  if (what !== "turned off") assert.equal(other.agy.model.length, 1, "it ends there");
+  assert.ok(wrote().includes(`tool call denied by pre-tool hook: ${NOBODY}`));
+  assert.doesNotMatch(wrote(), /fine/);
   assert.notEqual(other.p.view.recs.get(b.id)?.how, "allowed-computer");
-  if (what === "turned off") await other.agy.type("/slash-rc status"); // it doesn't hold up what comes next
 });
 
-test("whether agy asks when a hook tells it to: only if that is certain", () => {
-  const home = tempDir(), root = path.join(home, "antigravity-cli"), at = path.join(root, "brain", "x", "transcript.jsonl"), settings = (text) => fs.writeFileSync(path.join(root, "settings.json"), text);
+test("whether agy asks when a hook tells it to: only if that is certain", async () => {
+  const root = path.join(tempDir(), "antigravity-cli"), at = path.join(root, "brain", "x", "transcript.jsonl"), settings = (text) => fs.writeFileSync(path.join(root, "settings.json"), text);
   fs.mkdirSync(root);
-  assert.equal(asks(process.pid, at), true);
-  for (const [text, is] of [["{}", true], ['{"toolPermission":"strict"}', true], ['{"toolPermission":"request-review"}', true], ['{"toolPermission":"always-proceed"}', false], ['{"toolPermission":"something new"}', false], ["{", false]]) {
-    settings(text);
-    assert.equal(asks(process.pid, at), is, text);
+  // agy, started some seconds after its settings were written.
+  const is = async (text, flags = []) => {
+    if (text !== null) settings(text);
+    await sleep(2100);
+    const agy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", ...flags], { stdio: "ignore" });
+    await new Promise((resolve) => { agy.once("spawn", resolve); });
+    const answer = () => asks(agy.pid, at);
+    return { first: answer(), answer, end: () => agy.kill() };
+  };
+  for (const [text, first, flags] of [[null, false], ["{}", true], ['{"toolPermission":"strict"}', true], ['{"toolPermission":"always-proceed"}', false], ['{"toolPermission":"something new"}', false], ["{", false], ["{}", false, ["--dangerously-skip-permissions"]], ["{}", false, ["--settings", "{}"]]]) {
+    const agy = await is(text, flags);
+    try { assert.equal(agy.first, first, `${text} ${flags}`); } finally { agy.end(); }
   }
-  settings("{}");
+  // It doesn't read them again. So what they say later may be about another agy.
+  const agy = await is('{"toolPermission":"request-review"}');
+  try {
+    assert.equal(agy.first, true);
+    settings('{"toolPermission":"request-review"}');
+    assert.equal(agy.answer(), false, "written since");
+    fs.utimesSync(path.join(root, "settings.json"), 1, 1);
+    assert.equal(agy.answer(), false, "and an older file in its place");
+  } finally { agy.end(); }
   assert.equal(asks(0, at), false, "no process to look at");
-  for (const flag of ["--dangerously-skip-permissions", "--settings"]) {
-    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", flag, "{}"], { stdio: "ignore" });
-    try { assert.equal(asks(child.pid, at), false, flag); } finally { child.kill(); }
-  }
   assert.deepEqual(unasked({ transcriptPath: at, toolCall: { name: "ask_question" } }, process.pid), {}, "that is asked in any case");
 });
 
@@ -1596,12 +1610,12 @@ test("with the bell, a prompt doesn't open under somebody's fingers, whoever beg
   }
 });
 
-test("after /clear, keys are for another conversation: this one's prompts stay on the phone", async () => {
+test("after /clear or in the list of agents, keys are for another conversation: this one's prompts stay on the phone", async () => {
   const { agy, p, press, idle, s } = await both();
   agy.model.push({ calls: [RUN("npm test")] }, "Fine.", { calls: [RUN("npm start")] }, "Fine.");
   await p.send("Test it");
   let a = await until(() => p.asks()[0], "the prompt");
-  agy.clear();
+  agy.show(false);
   press();
   await sleep(TIMES.still + 5 * TIMES.look);
   assert.deepEqual([agy.prompts.length, p.asks().length], [0, 1]);
@@ -1614,39 +1628,75 @@ test("after /clear, keys are for another conversation: this one's prompts stay o
   await idle();
   agy.model.push({ calls: [RUN("npm stop")] }, "Fine.");
   press();
-  agy.type("Back here"); // after /resume
+  agy.show();
+  agy.type("Back here");
   (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
   await idle();
-  const front = new Front(path.join(agy.dir, "antigravity-cli", "brain", s.sid, "x"), idOf(1));
-  assert.equal(front.is, false, "not one that agy says nothing about");
+  const at = path.join(agy.dir, "antigravity-cli", "brain", s.sid, "x");
+  assert.deepEqual([inFront(process.pid, at, s.sid), inFront(process.ppid, at, s.sid), inFront(process.pid, at, idOf(1))], [true, false, false], "not in another agy, and not one that agy says nothing about");
 });
 
-test("slash-rc is killed while the phone is asked: that is no yes either", async (t) => {
-  const { agy, sid, own, beside } = await installed(t);
-  agy.type("/slash-rc");
-  await until(() => agy.screen[0], "the card", 20e3);
-  const p = await own.phone();
-  await p.open(sid);
+test("the end of the sharing or of slash-rc itself, while the phone is asked: that is no yes either, and it holds until a person writes the next prompt", async (t) => {
+  const { agy, sid, state, own, beside } = await installed(t), wrote = () => fs.readFileSync(agy.file, "utf8"), refused = () => fs.existsSync(path.join(state, "refused", `${sid}.json`));
+  const helper = subagent(agy, 950), step = (command, id) => ({ stepIdx: 2, toolCall: { ...RUN(command), id } });
+  let p, helps;
+  const share = async () => {
+    const before = agy.screen.length;
+    agy.type("/slash-rc");
+    await until(() => agy.screen.length > before && agy.waiting.size, "the card, and agy to wait", 20e3);
+    p ||= await own.phone();
+    await until(() => p.sessions.has(sid), "the session");
+    await p.open(sid);
+  };
+  const asked = async (n) => { await until(() => p.asks().length === n, "the prompts"); await sleep(100); };
+
+  // agy can ask: it does.
+  await sleep(1100); // its settings are older than itself
   agy.unasked = true;
-  agy.model.push({ calls: [RUN("npm run one")] }, { calls: [RUN("npm run two")] }, "Fine.");
+  await share();
+  agy.model.push({ calls: [RUN("npm run one")] }, "Fine.");
   await p.send("Go on");
-  await until(() => p.asks()[0], "the prompt");
-  await sleep(100);
-  // The hook itself. Nothing says any more what it waited for.
-  const [hook] = spawnSync("ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes(`adapter antigravity hook ${process.pid}`) && !l.includes("/bin/sh"));
-  process.kill(Number.parseInt(hook, 10), "SIGKILL");
-  await until(() => /slash-rc was ended before anybody had allowed this/.test(fs.readFileSync(agy.file, "utf8")), "the refusal");
-  // And the process beside agy.
-  agy.esc();
-  agy.model = [{ calls: [RUN("npm run two")] }, "Fine."];
-  agy.type("/slash-rc");
-  await until(() => agy.screen.length > 1 && agy.waiting.size, "agy to wait");
-  await p.send("Once more");
-  await until(() => p.asks()[0]?.input.CommandLine === "npm run two", "the prompt");
-  await sleep(100);
+  await asked(1);
   process.kill(beside(), "SIGKILL");
   (await until(() => agy.prompts.shift(), "agy to ask")).resolve("yes");
   await until(() => !agy.loop, "the end of the turn");
+  assert.equal(refused(), false);
+
+  // It can't, and the model tries again.
+  fs.writeFileSync(path.join(agy.dir, "antigravity-cli", "settings.json"), '{ "toolPermission": "always-proceed" }');
+  agy.honest = false;
+  const ends = {
+    "the process beside agy is killed": () => process.kill(beside(), "SIGKILL"),
+    "turned off from the phone": () => p.post("off"),
+    "the hook is killed": () => { // nothing says any more what it waited for
+      const [line] = spawnSync("/bin/ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes(`adapter antigravity hook ${process.pid}`) && !l.includes("/bin/sh"));
+      process.kill(Number.parseInt(line, 10), "SIGKILL");
+    },
+    "a subagent was asked for it": () => process.kill(beside(), "SIGKILL"),
+  };
+  for (const [what, end] of Object.entries(ends)) {
+    const sub = what.startsWith("a subagent"), from = wrote().length, now = () => wrote().slice(from), over = gate();
+    await share();
+    agy.model = [{ calls: [sub ? { ...RUN("true"), name: "manage_task", out: "went on", free: true, until: over.until } : RUN("npm run one")] }, { calls: [RUN("npm run one"), { name: "list_dir", args: { DirectoryPath: agy.dir }, out: "a list", free: true }] }, "Fine."];
+    await p.send("Go on");
+    if (sub) helps = helper("PreToolUse", step("npm run one", "h1"));
+    await asked(1);
+    await end();
+    if (sub) assert.equal((await helps).decision, "deny");
+    over.open();
+    await until(() => !agy.loop, "the end of the turn");
+    assert.ok(refused(), what);
+    assert.doesNotMatch(now(), /"content":"[^"]*fine/, `${what}: nothing has run`);
+    assert.match(now(), /a list/, `${what}: what nobody is ever asked about goes on`);
+    assert.equal((await helper("PreToolUse", step("npm run one", "h2"))).decision, "deny", `${what}: nor by a subagent`);
+    agy.esc();
+    await sleep(1100); // agy writes down when to the second
+    agy.model = [{ calls: [RUN("npm run mine")] }, "Fine."];
+    if (what === "the hook is killed") continue; // it is still shared
+    await agy.type("Do it");
+    assert.match(now(), /"content":"[^"]*fine/, `${what}: the person's own next prompt`);
+    assert.equal(refused(), false);
+  }
 });
 
 test("bell.sh waits in the background, and sends its own conversation one fixed line", async (t) => {

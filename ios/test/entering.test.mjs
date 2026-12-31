@@ -81,7 +81,7 @@ test("getting in with an account, and what is connected", { skip }, async (t) =>
   await step("a session goes to Slack and away from it, after a question", async () => {
     await h.tap("Sessions");
     await h.tap("Fix the retries", { part: true });
-    await h.tap("Settings");
+    await h.menu();
     await h.sees("Connect Slack", 20e3, "button");
     await shots("12-places", "Stop sharing it everywhere");
     await to("Connect Slack");

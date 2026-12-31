@@ -1,8 +1,9 @@
 import SlashRCKit
 import SwiftUI
 
-/// What the app has to say for a moment. A notice lies over the page, so a tap puts it away, and opens the session it is about.
+/// What the app has to say for a moment. A notice lies over the page, but not over its title and what is beside that, so a tap puts it away, and opens the session it is about.
 struct Notices: View {
+  var top: CGFloat = 68 // below the bar
   @Environment(Phone.self) private var phone
   @Environment(\.accessibilityReduceMotion) private var still
 
@@ -37,7 +38,7 @@ struct Notices: View {
     }
     .frame(maxWidth: 480)
     .padding(.horizontal, 12)
-    .padding(.top, 68)
+    .padding(.top, top)
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     .animation(.easeOut(duration: 0.26), value: phone.toasts)
   }

@@ -7,6 +7,28 @@ extension DemoSession {
 
   static func all() -> [DemoSession] { [checkout(), notes(), photos(), release(), login()] }
 
+  /// What somebody else shares with this phone: it only watches there.
+  static func shared(by owner: String) -> [DemoSession] {
+    let s = DemoSession("trip", "Plan the summer trip", in: "", ago: 2, past: [
+      typed("Which of the three towns has the shortest way to the sea?"),
+      done("Read", "Read trip/towns.md", "trip/towns.md", "3 towns"),
+      said("The second one: ten minutes on foot. The other two need a bus."),
+      ["kind": "turn", "ms": 21_000],
+    ])
+    s.owner = owner
+    return [s]
+  }
+
+  static func menu(_ model: String) -> JSON {
+    func command(_ name: String, _ from: String = "claude", what: String = "", warn: String? = nil) -> JSON { ["name": .text(name), "what": .text(what), "from": .text(from), "warn": JSON(warn)] }
+    return ["ok": true, "model": .text("claude-\(model)-5"), "models": ["opus", "sonnet", "haiku"], "commands": [
+      command("compact", what: "Shorten the conversation so far"), command("context", what: "See how full the memory is"),
+      command("clear", what: "Start over with an empty conversation", warn: "This empties the conversation, and you go on in a new one. Guests don’t see that until you share it with them."),
+      command("exit", what: "End the tool on the computer", warn: "This ends the tool on your computer. You can’t start it again from here."),
+      command("release", "user", what: "Test the shop and put it online"),
+    ]]
+  }
+
   private static func typed(_ text: String) -> JSON { ["kind": "user", "via": "terminal", "text": .text(text)] }
   private static func said(_ text: String) -> JSON { ["kind": "assistant", "text": .text(text)] }
   private static func thought(_ text: String) -> JSON { ["kind": "assistant", "thought": true, "text": .text(text)] }
@@ -136,7 +158,7 @@ extension DemoSession {
   // MARK: One that waits to be told what to do
 
   private static func login() -> DemoSession {
-    DemoSession("login", "Fix the test that fails sometimes", in: "~/shop", ago: 42, past: [
+    let s = DemoSession("login", "Fix the test that fails sometimes", in: "~/shop", ago: 42, past: [
       typed("The login test fails sometimes. Can you find out why?"),
       thought("If it only fails sometimes, it probably waits for something. The test itself first."),
       done("Read", "Read tests/login.js", "tests/login.js", "64 lines"),
@@ -146,5 +168,8 @@ extension DemoSession {
       said("Fixed. It waits for the page itself now. I ran it 50 times, and it passed every time."),
       ["kind": "turn", "ms": 94_000],
     ])
+    s.share(false)
+    s.suggestions = [suggestion("demo-suggestion", "Can you run it on an old phone as well?", by: "anna")]
+    return s
   }
 }

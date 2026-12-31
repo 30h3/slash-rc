@@ -2,7 +2,7 @@
 // are real daemons, and the addresses are opened with the push service's own code. Nothing here rings, and nothing leaves this computer.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,16 +10,18 @@ import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { sleep, until } from "../../test/support/daemon.mjs";
 import { png } from "../../test/support/pictures.mjs";
+import { Neighbours } from "./neighbours.mjs";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
-import { CONFIG, HOST, SERVICE, addresses, inside, pushes, seal, signs, there } from "./push.mjs";
+import { CONFIG, HOST, SERVICE, addresses, inside, kind, pushes, seal, signs, there } from "./push.mjs";
 import { taken } from "./somebody.mjs";
 import { wire } from "./wire.mjs";
 import { World, named, toast } from "./world.mjs";
 
 const skip = build() || false;
+class Ringing extends Neighbours { static config = CONFIG; } // two people, and computers that ring by way of that service
 const DAY = 86400e3, token = (n = 32) => randomBytes(n).toString("base64url");
-const ASKED = "On. When a session needs you and this app is closed, this iPhone shows “A session needs your attention.” and nothing else. Open the app once a month, so that it stays on.";
+const ASKED = "On. While this app is closed, this iPhone tells you when a session needs you, when somebody suggests something, or shares a session with you, and nothing else about it. Open the app once a month, so that it stays on.";
 
 // A phone with an app that was built with a push service, on which nobody has turned anything on.
 async function phone({ token: t = token(), ...ios } = {}) {
@@ -676,4 +678,64 @@ test("a goodbye takes the mark along, and without notifications nobody speaks of
 test("an app that was built without a push service has none of it", { skip }, async () => {
   const p = new Phone();
   await assert.rejects(p.do("bell"), (e) => e.code === "bell");
+});
+
+test("a tap on “Someone shared a session with you.” opens the latest one, and on a suggestion the session where it has waited longest", { skip }, async (t) => {
+  const w = await Neighbours.meet(t, "studio"), { ada, bob } = w;
+  await w.comes();
+  await w.work();
+  await w.own((all) => all.some((x) => x.id === "work"), "the session");
+  for (const [p, on] of [[ada, w.on], [bob, (await bob.computers())[0].on]]) {
+    await p.do("rings", { on, mark: "AAAAAAAAAAA" }); // an app that has no push service: its mark is put there by hand
+    await p.do("start", w.net);
+    await p.live(on);
+  }
+  const ATTENTION = "A session needs your attention.", SHARED = "Someone shared a session with you.", SUGGESTED = "Someone suggested something for a session.", tap = (p, says) => p.do("tap", { mark: "AAAAAAAAAAA", says });
+  await w.share("work");
+  await sleep(20);
+  await w.share("atlas");
+  await w.shared((all) => all.length === 2);
+  await tap(bob, SHARED);
+  await leads(bob, "atlas", "the latest that is shared");
+  // Somebody else's computer rings with what it likes, and a tap leads to what is shared.
+  const from = (await bob.computers())[0].on;
+  await bob.open("work", from);
+  await tap(bob, ATTENTION);
+  await leads(bob, "atlas", "the latest again");
+  w.at = (await bob.computers())[0].on;
+  await bob.open("work", w.at);
+  await bob.do("send", { text: "First" });
+  await bob.sees((x) => x.suggestions[0]?.state === "open", "it to be open");
+  await bob.open("atlas", w.at);
+  await bob.do("send", { text: "Second" });
+  await bob.sees((x) => x.suggestions[0]?.state === "open", "that, too");
+  await tap(ada, SUGGESTED);
+  await leads(ada, "work", "where it has waited longest");
+  await ada.do("dismiss", { text: "First" });
+  await tap(ada, SUGGESTED);
+  await leads(ada, "atlas", "the other one");
+  await ada.do("dismiss", { text: "Second" });
+  await tap(ada, SUGGESTED);
+  await until(async () => (await place(ada)) === null, "the list, once nothing is open");
+});
+
+test("where this phone is a guest it leaves an address that is good for one sentence, also in place of one from an app of before that", { skip }, async (t) => {
+  const w = await Ringing.meet(t, "studio"), { bob, d } = w, mine = token(), line = SERVICE.line;
+  await w.comes();
+  await bob.do("ios", { host: HOST, key: line, token: mine });
+  const start = async () => { await bob.do("start", w.net); await until(async () => (await bob.computers())[0]?.state === "live", "bob's phone to be back", 15e3); };
+  await start();
+  await bob.do("turn on");
+  const [one] = await there(d), is = await inside(one);
+  assert.deepEqual([kind(one.address), is.phone, is.whose], ["2", mine, signs(d)]);
+  await start();
+  await same(d, [one]);
+  // As the app from before kept it, a moment ago: with nothing about the kind in what it was made of.
+  const [entry] = (await bob.computers()).map((c) => c.on), kept = await bob.do("keeps", { entry }), { publicKey } = pushes(d).vapid;
+  const old = createHash("sha256").update(`${HOST} ${line} ${publicKey} ${mine} false`).digest("base64url");
+  assert.notEqual(kept.ring.made, old);
+  await bob.do("keeps", { entry, instead: { ...kept, ring: { ...kept.ring, made: old } } });
+  await start();
+  const [two] = await until(() => addresses(d)[0]?.address !== one.address && addresses(d), "another one, without waiting for a week");
+  assert.deepEqual([kind(two.address), (await inside(two)).mark, two.phone], ["2", is.mark, one.phone]);
 });

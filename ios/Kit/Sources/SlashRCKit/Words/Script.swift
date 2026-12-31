@@ -24,7 +24,13 @@ final class Script {
     for line in text.matches(of: /(?m)^import (\{ [^}]+ \}) from "\.\/(?:vendor\/)?(\w+)\.js";$/).reversed() {
       text.replaceSubrange(line.range, with: "const \(line.1) = \(file(String(line.2)));")
     }
-    var exports = text.matches(of: /(?m)^export (?:const|function) (\w+)/).map { String($0.1) }
+    // What it only passes on from another file:  export { handleOf } from "./words.js";
+    var passed: [String] = []
+    for line in text.matches(of: /(?m)^export \{ ([^}]+) \} from "\.\/(\w+)\.js";.*$/).reversed() {
+      passed += line.1.split(separator: ", ").map(String.init)
+      text.replaceSubrange(line.range, with: "const { \(line.1) } = \(file(String(line.2)));")
+    }
+    var exports = passed + text.matches(of: /(?m)^export (?:const|function) (\w+)/).map { String($0.1) }
     text = text.replacing(#/(?m)^export (?=const|function)/#, with: "")
     // A library names them all in one place:  export{A as Hooks,w as Lexer};
     if let all = text.firstMatch(of: /(?m);export\{([^}]+)\};$/) {

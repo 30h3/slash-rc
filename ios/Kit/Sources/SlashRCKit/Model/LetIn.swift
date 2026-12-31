@@ -38,13 +38,15 @@ public final class LetIn {
   /// Nil until they have been asked.
   public private(set) var reach: Reach?
 
+  /// Whom somebody lets in as a guest, on their word that this person's phone shows the number. Nil: it is another phone of their own.
+  public let guest: People.Someone?
   private let phone: Phone
   @ObservationIgnored private var end: DoorDevice?
 
   /// Nil if this app was built without an account service.
-  public init?(from phone: Phone) {
+  public init?(from phone: Phone, guest: People.Someone? = nil) {
     guard phone.account != nil else { return nil }
-    self.phone = phone
+    (self.phone, self.guest) = (phone, guest)
   }
 
   /// The app is back on the screen.
@@ -55,6 +57,7 @@ public final class LetIn {
   private struct Host {
     let computer: Computer
     var phones: Set<String> = [] // that are paired with it, by their ids there
+    var isIn = false // the guest has been let in there before
   }
 
   /// Asks each computer that is connected whether this phone manages it.
@@ -65,8 +68,8 @@ public final class LetIn {
     var hosts: [Host] = [], reach = Reach()
     for (c, answer) in asked {
       switch await answer?.result {
-      case .success(let all) where all["all"].bool == true:
-        hosts.append(Host(computer: c, phones: Set(all["phones"].list.compactMap { $0["id"].text })))
+      case .success(let all) where all["all"].bool == true && (guest == nil || phone.front(of: c).takesGuests):
+        hosts.append(Host(computer: c, phones: Set(all["phones"].list.compactMap { $0["id"].text }), isIn: all["guests"].list.contains { $0["id"].text == guest?.id }))
         reach.yes.append(c.name)
       case .failure(let e as LinkError) where e.unsure || e.code == "offline": reach.away.append(c.name)
       case nil: reach.away.append(c.name)
@@ -86,20 +89,24 @@ public final class LetIn {
     guard let account = phone.account else { return }
     (state, problem, trouble) = (.looking, nil, nil)
     let hosts = await hosts()
-    guard !hosts.isEmpty else { return sorry("None of your computers that this phone may let another one in on is connected right now.") }
-    let end = DoorDevice(account.outside("tried"), from: phone.name)
-    (self.end, phone.guest) = (end, self)
+    guard !hosts.isEmpty else { return sorry("None of your computers that this phone may let \(guest == nil ? "another one" : "a guest") in on is connected right now.") }
+    let door = guest.flatMap { DoorGuest(of: account.person?.handle ?? "", as: $0.name ?? "") }
+    guard guest == nil || door != nil else { return sorry("Both of you need a user name for that.") }
+    // Whoever isn't the person themselves hears no names: not of this phone, and not of a computer that doesn't let them in.
+    let end = DoorDevice(account.outside("tried"), from: phone.name, guest: door)
+    (self.end, phone.letsIn) = (end, self)
     end.onTrouble = { [weak self] in self?.trouble = $0?.message }
     defer { (self.end, trouble) = (nil, nil) }
     var given: Set<String> = [], refused: [String: Refusal] = [:], name = "", failure: (any Error)?
     do {
-      _ = try await end.letIn(number) { [self] theirs, more in
-        name = theirs
+      _ = try await end.letIn(number) { [self] theirs, person, more in
+        if let guest, person != guest.id { throw LinkError(message: "\(guest.title) isn't connected with you the way that this phone knows. Look at the list of people again.", code: "person") }
+        name = guest?.title ?? theirs
         state = .giving(to: name)
-        more([], reach?.away ?? [])
+        if guest == nil { more([], reach?.away ?? []) }
         await withTaskGroup(of: (Computer, Result<String, any Error>).self) { [phone] codes in
           for c in hosts.map(\.computer) {
-            codes.addTask { do { return (c, .success(try await phone.code(from: c, for: theirs))) } catch { return (c, .failure(error)) } }
+            codes.addTask { do { return (c, .success(try await phone.code(from: c, for: theirs, guest: door.map { ($0.who, person ?? "") }))) } catch { return (c, .failure(error)) } }
           }
           for await (c, code) in codes { // as they come: one that takes long keeps nobody waiting
             switch code {
@@ -108,7 +115,7 @@ public final class LetIn {
               given.insert(c.id)
             case .failure(let error):
               refused[c.id] = Refusal(computer: c.name, why: (error as? LinkError)?.message ?? "It didn't answer.")
-              more([], [c.name])
+              if guest == nil { more([], [c.name]) }
             }
           }
         }
@@ -128,7 +135,13 @@ public final class LetIn {
     var isOn: Set<String> = [], ends = ContinuousClock.now + time
     while true {
       for host in hosts where !isOn.contains(host.computer.id) {
-        guard let all = try? await phone.connected(to: host.computer)["phones"].list, let me = all.first(where: { $0["me"].bool == true })?["id"] else { continue }
+        guard let said = try? await phone.connected(to: host.computer) else { continue }
+        if let guest {
+          if let one = said["guests"].list.first(where: { $0["id"].text == guest.id }), !host.isIn || one["here"].bool == true { isOn.insert(host.computer.id) }
+          continue
+        }
+        let all = said["phones"].list
+        guard let me = all.first(where: { $0["me"].bool == true })?["id"] else { continue }
         if all.contains(where: { $0["by"]["id"] == me && !host.phones.contains($0["id"].text ?? "") }) { isOn.insert(host.computer.id) }
       }
       if !isOn.isEmpty { ends = min(ends, .now + .seconds(5)) }
@@ -143,8 +156,11 @@ extension Phone {
 
   /// A pairing code that this computer makes for one more phone, which is called `name`. If it doesn't answer in time, the other phone still hears
   /// that it's missing.
-  fileprivate func code(from c: Computer, for name: String) async throws -> String {
-    let said = try await manage(c, "POST", "/api/devices", ["name": .text(name)], timeout: .seconds(17))
+  /// For a guest it is another kind of code: what comes with that sees what is shared with them, and nothing else.
+  fileprivate func code(from c: Computer, for name: String, guest: (user: String, person: String)?) async throws -> String {
+    let said = if let guest { try await manage(c, "POST", "/api/guests", ["person": .text(guest.person), "user": .text(guest.user)], timeout: .seconds(17)) } else {
+      try await manage(c, "POST", "/api/devices", ["name": .text(name)], timeout: .seconds(17))
+    }
     guard let code = said["code"].text.flatMap({ PairCode($0) }) else { throw LinkError(message: "\(c.name)'s answer didn't check out. Try again.", code: "answer") }
     guard code.origin == account?.app else { throw LinkError(message: "\(c.name) goes by a relay of its own. Pair the new phone there, with /slash-rc cloud pair.", code: "app") }
     return said["code"].text!

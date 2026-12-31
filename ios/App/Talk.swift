@@ -16,8 +16,9 @@ struct Talk: View {
         // Not a lazy one: that only guesses how high it is, and then the end is never quite where it seems.
         VStack(spacing: 0) {
           earlier.padding(.vertical, 8)
-          if conversation.items.isEmpty { Aside("Nothing here yet. Messages appear as \(conversation.tool.who) works.").padding(.vertical, 8) }
-          ForEach(conversation.items) { item in TalkItem(item: item, conversation: conversation, opened: $opened, place: place).drawnNearby() }
+          if let begins = conversation.begins { Aside(begins).padding(.vertical, 8) }
+          if conversation.talk.isEmpty { Aside("Nothing here yet. Messages appear as \(conversation.tool.who) works.").padding(.vertical, 8) }
+          ForEach(conversation.talk) { item in TalkItem(item: item, conversation: conversation, opened: $opened, place: place).drawnNearby() }
           if let live = conversation.live { LiveLine(live: live, who: conversation.tool.who) }
         }
         .padding(.horizontal, Theme.side)
@@ -37,7 +38,7 @@ struct Talk: View {
       .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { place.y = $1 }
       .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { place.height = $1 }
       .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 80 } action: { place.isNear = $1 }
-      .onChange(of: conversation.items) { if place.isAtEnd { place.toEnd() } }
+      .onChange(of: conversation.talk) { if place.isAtEnd { place.toEnd() } }
       .onChange(of: conversation.live == nil) {
         if place.isAtEnd { place.toEnd() }
         guard !isSaid, let live = conversation.live else { return }
@@ -161,20 +162,23 @@ private struct TalkItem: View {
     case .said(let r) where r.isThought: Thought(text: r.text, isOpen: place.isOpen(r.id, in: $opened))
     case .said(let r) where r.kind == .assistant: MarkdownText(.of(r.text)).padding(.vertical, 10)
     case .said(let r) where r.kind == .user:
-      Said(text: r.text, pictures: r.pictures, place: r.id, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said, conversation: conversation) {}.padding(.vertical, 8)
+      Said(text: r.text, pictures: r.pictures, place: r.id, about: "\(r.origin(for: conversation.session?.shared))\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : r.author == nil ? .said : .passed, conversation: conversation) {}.padding(.vertical, 8)
     case .said(let r) where r.kind == .shown:
       let shown = r.shown
       if !shown.isEmpty { Sent(shown: shown, place: r.id, conversation: conversation).padding(.vertical, 10) }
     case .said(let r): Aside(r.kind == .turn ? r.ending : r.text).padding(.vertical, 8)
     case .steps(let calls): Steps(calls: calls, conversation: conversation, opened: $opened, place: place)
     case .message(let m): Waiting(message: m, conversation: conversation).padding(.vertical, 8)
+    case .order(let o): Ordered(order: o).padding(.vertical, 8)
+    case .suggestion(let s): Suggested(one: s, conversation: conversation).padding(.vertical, 8)
+    case .asked(let r): Aside(conversation.words(for: r)).padding(.vertical, 8)
     }
   }
 }
 
 /// Something a person wrote.
 private struct Said<More: View>: View {
-  enum Look { case said, other, waits, failed }
+  enum Look { case said, passed, other, waits, failed }
 
   let text: String
   let pictures: [Picture]
@@ -210,12 +214,61 @@ private struct Said<More: View>: View {
         switch look {
         case .said: EmptyView()
         case .other: shape.strokeBorder(Theme.rule)
+        case .passed: shape.strokeBorder(Theme.edge)
         case .waits: shape.strokeBorder(Theme.edge, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
         case .failed: shape.strokeBorder(Theme.wrong)
         }
       }
-      .accessibilityElement(children: pictures.isEmpty && (look == .said || look == .other) ? .combine : .contain)
+      .accessibilityElement(children: pictures.isEmpty && (look == .said || look == .other || look == .passed) ? .combine : .contain)
     }
+  }
+}
+
+/// What became of a command or another model, and what the command has written.
+private struct Ordered: View {
+  let order: Order
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        if order.isBad { Sign("exclamationmark.triangle", Theme.wrong) }
+        Text(verbatim: order.words).fixedSize(horizontal: false, vertical: true)
+      }
+      .style(Theme.note)
+      .foregroundStyle(order.isBad ? Theme.wrong : Theme.soft)
+      .frame(maxWidth: .infinity, alignment: order.isBad ? .leading : .center)
+      if !order.text.isEmpty { MarkdownText(.of(order.text)) }
+    }
+    .onChange(of: order.words) { announce(order.words) }
+  }
+}
+
+/// What this phone's owner has suggested to somebody else's session.
+private struct Suggested: View {
+  let one: Suggestion
+  let conversation: Conversation
+  @State private var isBusy = false
+  @State private var problem: String?
+
+  var body: some View {
+    let words = one.words(conversation.session?.shared?.owner ?? "")
+    Said(text: one.text, pictures: [], place: one.id, about: words, look: one.state == .sent ? .passed : .waits, conversation: conversation) {
+      if let problem { Problem(problem).padding(.top, 8) }
+      if one.state == .open {
+        Button("Take back") {
+          isBusy = true
+          Task {
+            problem = (await conversation.takeBack(one)).problem
+            isBusy = false
+          }
+        }
+        .buttonStyle(.panel(style: Theme.second))
+        .disabled(isBusy || !conversation.ready)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+      }
+    }
+    .onChange(of: words) { announce(words) }
   }
 }
 

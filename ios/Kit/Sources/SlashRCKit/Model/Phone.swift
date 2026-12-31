@@ -44,7 +44,7 @@ public final class Phone {
   @ObservationIgnored private var inUse: String? // the code that it is made with
   @ObservationIgnored var connected: [String: Connections] = [:] // by computer (Connections.swift)
   var fresh: [Fresh] = [] // phones that others have let in, and that nobody has seen here
-  @ObservationIgnored weak var guest: LetIn? // another phone that is being let in from here
+  @ObservationIgnored weak var letsIn: LetIn? // another phone that is being let in from here
   /// "Use it away from home" (Away.swift): with which computers that is being turned on or off, by their entry at home, and what went wrong there.
   var turning: [String: Turn] = [:]
   var refusals: [String: Refusal] = [:]
@@ -93,7 +93,7 @@ public final class Phone {
     if visible { arrived = .now } else { left = .now }
     if visible, trouble != nil { start() }
     if visible, isStarted { bell?.look() }
-    if visible { [door?.wake, guest?.wake].forEach { $0?() } }
+    if visible { [door?.wake, letsIn?.wake].forEach { $0?() } }
     for c in computers { c.link.setVisible(visible) }
     goOn()
   }
@@ -158,8 +158,9 @@ public final class Phone {
   /// It says only which computer it is from. That one has to say anew how things stand there, for as long as that may take: what this phone knew
   /// before can be over. Then what has waited longest opens, or if nothing waits, what was finished last while the app was away, since that rings,
   /// too. What is on the screen stays there if it waits itself, and so does a person who goes somewhere else meanwhile, or puts something in the box.
-  /// `came`: when it was shown.
-  public func answer(_ mark: String, from came: Date = .now) {
+  /// `came`: when it was shown. `news`: if somebody has shared a session, the latest one that is shared opens, and if somebody suggests something, the session
+  /// where that has waited longest.
+  public func answer(_ mark: String, from came: Date = .now, about news: Bell.News = .attention) {
     calls += 1
     search?.cancel()
     let tap = ContinuousClock.now
@@ -167,9 +168,19 @@ public final class Phone {
       while !isStarted { guard await elapsed(.milliseconds(20)) else { return } } // the tap has opened the app
       guard !ways(from: mark).isEmpty else { return place = nil }
       ways(from: mark).forEach { $0.link.renew() }
+      let news = ways(from: mark).contains(where: \.isGuest) ? .shared : news // somebody else's computer has nothing else to say, whatever it rang with
       let open = conversation, written = open?.written
       while .now - tap < .seconds(10), open?.written == written {
-        let told = ways(from: mark).filter { $0.greeted.map { $0 > tap } == true }, there = rows.filter { row in told.contains { $0 === row.computer } }
+        let told = ways(from: mark).filter { $0.greeted.map { $0 > tap } == true }, there = (rows + sharedRows).filter { row in told.contains { $0 === row.computer } }
+        if news != .attention, !told.isEmpty {
+          if let next = news == .shared ? Self.latest(there) : longest(there) {
+            if place != next.id { place = next.id }
+            return
+          }
+          if .now - tap > .seconds(3) { return place = nil } // it is over, or taken back
+          guard await elapsed(.milliseconds(100)) else { return }
+          continue
+        }
         let waiting = there.filter(\.isWaiting), isAll = told.contains { $0.entry.ring?.mark.b64u == mark } || .now - tap > .seconds(3) // the other way it may share more
         if let next = waiting.first(where: { row in place.map { isSame($0, row.id) } == true }) ?? waiting.first ?? (isAll ? finished(there, came) : nil) {
           if place != next.id { place = next.id }
@@ -178,6 +189,14 @@ public final class Phone {
         guard await elapsed(.milliseconds(100)) else { return }
       }
     }
+  }
+
+  private static func latest(_ rows: [Row]) -> Row? { rows.filter { $0.session.shared != nil }.max { ($0.session.shared?.since ?? .distantPast) < ($1.session.shared?.since ?? .distantPast) } }
+
+  /// Where a guest's suggestion has waited longest, or the one on the screen, if one waits there.
+  private func longest(_ rows: [Row]) -> Row? {
+    let since = { (row: Row) in row.computer.isGuest ? nil : row.computer.suggestions(for: row.session.id).map(\.at).min() }
+    return rows.first { row in since(row) != nil && place.map { isSame($0, row.id) } == true } ?? rows.filter { since($0) != nil }.min { since($0)! < since($1)! }
   }
 
   /// The one of these that rests, and where something happened last since the app was put away. Or just before: a computer waits some seconds before it
@@ -199,7 +218,7 @@ public final class Phone {
     guard id == nil || id != inUse else { return }
     attempt?.cancel()
     inUse = id
-    if let new = PairCode(code), let key = new.computer, new.origin == account?.app, whose(new)?.live != true {
+    if let new = PairCode(code), let key = new.computer, new.origin == account?.app, whose(new).map({ $0.live && !$0.isGuest }) != true {
       pairing = .asks(Words.computer(key))
       yes = { [weak self] way in self?.go(with: code) { try await self?.account?.add(new, with: way) } }
     } else { go(with: code) }
@@ -255,27 +274,29 @@ public final class Phone {
       throw LinkError(message: "This isn't a slash-rc code. Type /slash-rc pair or /slash-rc cloud pair on your computer for one.", code: "code")
     }
     let old = whose(code)
-    if let old, old.live { return (old, true) }
+    if let old, old.live, !old.isGuest { return (old, true) }
     do { return (try await join(code, instead: old, patience: patience, onNumber: onNumber), false) } catch let e as LinkError where e.code == "away" && code.computer != nil && patience == .zero {
       throw LinkError(message: "That computer is in no slash-rc account yet. Open the link that it shows below the code, and sign in there. Then scan the code once more.", code: "offline")
     }
   }
 
   /// Pairs through Cloud. `from`: a tap in this app has brought the code, over that way at home. `patience`: how long the computer may take to the relay.
-  func join(_ code: PairCode, from home: Computer? = nil, instead old: Computer?, patience: Duration = .zero, onNumber: (_ number: String?, _ computer: String) -> Void) async throws -> Computer {
+  func join(_ code: PairCode, from home: Computer? = nil, instead old: Computer?, owner: String? = nil, patience: Duration = .zero, onNumber: (_ number: String?, _ computer: String) -> Void) async throws -> Computer {
     let begun = ContinuousClock.now
     while true {
-      do { return try await join(code, from: home, instead: old, onNumber) } catch let e as LinkError where e.code == "away" && .now < begun + patience { try await Task.sleep(for: .seconds(1)) }
+      do { return try await join(code, from: home, instead: old, owner: owner, onNumber) } catch let e as LinkError where e.code == "away" && .now < begun + patience { try await Task.sleep(for: .seconds(1)) }
     }
   }
 
-  private func join(_ code: PairCode, from home: Computer?, instead old: Computer?, _ onNumber: (_ number: String?, _ computer: String) -> Void) async throws -> Computer {
+  private func join(_ code: PairCode, from home: Computer?, instead old: Computer?, owner: String?, _ onNumber: (_ number: String?, _ computer: String) -> Void) async throws -> Computer {
     let me = halves[code.id] ?? CloudPairing.Half()
     halves[code.id] = me
     let relay = if let relay = relay.flatMap(RelayAddress.init) { relay } else { try await CloudPairing.relay(for: code) }
     let new = try await CloudPairing(code, relay: relay, name: name, as: me).pair(onNumber: onNumber) { [self] keys, computer in
       if let home, !computers.contains(where: { $0 === home }) { throw CancellationError() } // somebody has unpaired it meanwhile
-      return try keep(Entry(name: computer, keys: .cloud(keys), from: home?.id), instead: old)
+      var entry = Entry(name: owner.map { "@\($0)" } ?? computer, keys: .cloud(keys), from: home?.id)
+      entry.owner = owner
+      return try keep(entry, instead: old)
     }
     halves[code.id] = nil
     return new
@@ -316,7 +337,7 @@ public final class Phone {
     c.onHello = { [weak self, weak c] in
       if let c {
         self?.bell?.tell(c)
-        self?.connections(of: c).hears()
+        if !c.isGuest { self?.connections(of: c).hears() } // a guest hears nothing of that
       }
       self?.goOn()
     }
@@ -370,9 +391,9 @@ public final class Phone {
       let rings = ways.contains { $0.entry.ring != nil }
       do { try await way.link.unpair() } catch {
         let isStrange = (error as? LinkError)?.code == "unpaired" // whoever is at its address, that isn't its own word
-        show(Toast(
+        if let owner = c.owner { show(Toast(title: "Removed", text: "@\(owner)'s computer couldn't be reached, so it may still list this phone.\(rings ? " Until it hears of this it can still ring this iPhone while notifications are on, for 45 days at most." : "")")) } else { show(Toast(
           title: isStrange ? "Removed" : "Unpaired here only",
-          text: "\(isStrange ? "If \(c.name) still lists this phone, remove it there too" : "\(c.name) couldn't be reached. Remove this phone there too"): ~/.slash-rc/slash-rc devices, then unpair and its id.\(rings ? " Until then it can still ring this iPhone while notifications are on, for 45 days at most." : "")", isError: !isStrange))
+          text: "\(isStrange ? "If \(c.name) still lists this phone, remove it there too" : "\(c.name) couldn't be reached. Remove this phone there too"): ~/.slash-rc/slash-rc devices, then unpair and its id.\(rings ? " Until then it can still ring this iPhone while notifications are on, for 45 days at most." : "")", isError: !isStrange)) }
       }
     }
     ways.forEach(drop)

@@ -4,7 +4,7 @@ Everything else is tested by script and in WebKit, the iPhone's browser engine, 
 Home Screen, a locked screen and a change of network do. This list is for that, about 20 minutes with one phone.
 
 **Status: of A to C only the pairing through Cloud and messages over mobile data have been done with version 0.4.0 (2026-12-30), D has only
-begun, and E is new.**
+begun, and E and F are new.**
 
 Write down the date, the phone and its iOS version, then a result per line: **passed**, **failed** (and what happened), or **not tried**.
 Leave a line empty rather than guess.
@@ -148,3 +148,32 @@ no simulator can show it.
 | E12 | In a session that is open in a chat app: the menu, **Disconnect** beside the chat app, then **Connect** | Close the thread there, and open a new one. The session goes on here | |
 | E13 | Unpair the second computer in its settings | Keep the first with all that belongs to it, notifications too | |
 | E14 | Turn VoiceOver on and go through **Connections**, a phone's sheet and its question. Then with the largest text size | Say what each row is and which sessions it gets. Stay readable, with nothing cut off | |
+
+## F. Two people with two iPhones
+
+In the iPhone app, about 20 minutes, in this order. **Ada** has the computer: slash-rc 0.6.0, Claude Code with a throwaway project, shared with `/slash-rc cloud`, and
+their iPhone paired with it. **Bob** has an iPhone with nothing but the app. Each signs in with an account of their own. It takes an account service, a relay and a
+push service of 0.6.0. **What matters most are F4, F7, F10 and F14**: another person's phone, notifications on a locked one, and mail are what no simulator has shown.
+Bob's iPhone is on mobile data throughout.
+
+| | Do this | It should | Result |
+|---|---|---|---|
+| F1 | Both: sign in under **Connections**, and pick a user name when the app offers it | Say at once if a name is taken or can't be one. Afterwards it stands there with an @ | |
+| F2 | Bob: **Add someone by user name**, `ada`. Ada: open **Connections** | Show Ada the request, with **Report** beside the name and **Accept**, **Decline** and **Block** below it, all in reach of a thumb | |
+| F3 | Ada: **Accept**. Bob: look at **Connections** again | Stand in each other's list, with no session shared yet | |
+| F4 | Ada: open a session, the button for sharing in its bar, **Let in** beside bob. Bob: open Ada's page there, **Show a number**, and read it out. Ada: type it | Let Bob in within a few seconds. Bob reads that they are in, and sees no session | |
+| F5 | Both: turn on notifications in **Settings**, and lock Bob's iPhone | Ask iOS for permission once | |
+| F6 | Ada: give the session a name, then **Share** beside bob, with **Include everything so far** off | Say "bob is watching" in Ada's session once Bob opens it | |
+| F7 | Bob: look at the locked iPhone, and tap the notification | Say "Someone shared a session with you." and nothing else. Open the app where the session is, under its new name | |
+| F8 | Ada: have Claude do something, and then run a command that needs permission | Show Bob what comes from now on and nothing from before. Bob sees that something is asked, and has no button to allow it | |
+| F9 | Ada: **Include everything so far** on, **Share all**. Bob: scroll up | Show the conversation from its beginning | |
+| F10 | Lock Ada's iPhone. Bob: write a suggestion and send it | Ring at Ada's: "Someone suggested something for a session.", without who and what. Nothing reaches Claude | |
+| F11 | Ada: tap the notification, then **Send**. Bob: suggest something again. Ada: **From me**, **Send** | Go to Claude once each, the first as Bob's and the second as if Ada had typed it. Bob sees that it was sent | |
+| F12 | Bob: suggest a third thing. Ada: **Dismiss** | Go away at both, and never reach Claude | |
+| F13 | Bob: suggest a command, such as `/compact`. Ada: in the same session, type `/` and run one, and switch the model in its menu | Offer Bob's to Ada as a suggestion like any other. Ada's own command and the model take effect on the computer | |
+| F14 | Bob: the menu of the session, **Report ada**, **Write a mail**. Don't send it | Open the mail with both user names filled in and the cursor in reach of the empty space. Coming back, the app is where it was | |
+| F15 | The same on an iPhone without an account in Mail, or with Mail deleted | Whatever iOS says there, the address stands in the app, and **Copy the address** lets you paste it in Notes | |
+| F16 | Bob: airplane mode on, wait a minute, and off again | Catch up by itself, with nothing twice and no suggestion sent again | |
+| F17 | Ada: **Stop** beside bob | Close the session on Bob's iPhone within a second or two, and say so | |
+| F18 | Ada: share it again. Then **Connections**, bob, **Block** | Ask first. The session goes from Bob's iPhone, Ada from Bob's list, and Bob isn't told why. Asking Ada again gives Ada nothing to see | |
+| F19 | Ada: **Unblock**. With VoiceOver on, and then with the largest text size, open a request, a person's page and **Report** | Say whose request each button is for. Cut nothing off | |

@@ -9,6 +9,10 @@ it has started, paired at home, sent messages and allowed commands, on 2026-12-2
 shows, and that it lets in another phone by theirs, has run in the simulator. What else only a real iPhone can show is on
 [the list](../docs/iphone-checklist.md#d-the-iphone-app).
 
+User names, people, sharing a session, suggestions, commands and the model are as in the web app, and in the same words. They have run in the
+simulator, with a real relay and account service on the same Mac and a second phone played by a program, and on no real iPhone. A computer with
+slash-rc 0.5.0 or older has none of it, and then the app doesn't show it.
+
 What differs from the web app:
 
 - **Several computers in one app**, at home and through Cloud. What needs you comes first, whichever computer it is from.
@@ -40,10 +44,12 @@ What differs from the web app:
   with this phone's keys, takes them away, or you do, with **Remove**.
 - **It only goes where the code says.** A code for the home network has to name an address that can be on one, or a name, and nobody who
   answers there can send the app on to another address.
-- **A demo without a computer**, from the first screen: made-up sessions that answer inside the app. Nothing of it is sent or kept.
+- **A demo without a computer**, from the first screen: made-up sessions that answer inside the app. Somebody who watches is among them, with a
+  suggestion, and a session that somebody else shares. Nothing of it is sent or kept.
 - **It has a name of its own on the computer's list**: "iPhone app", where the web version is "iPhone web". One iPhone can be paired as both.
-- **Notifications while it is closed**, for sessions at home as well: one switch in Settings for all computers. They always say "A session needs your
-  attention.", also when a turn is over. A tap opens what has waited longest at that computer, or if nothing waits, what was finished last. Apple takes
+- **Notifications while it is closed**, for sessions at home as well: one switch in Settings for all computers. They say "A session needs your
+  attention.", also when a turn is over, or in one general sentence that somebody shares or suggests something. A computer where you are a guest can only
+  say that a session is shared with you. A tap opens what has waited longest at that computer, or if nothing waits, what was finished last. Apple takes
   them for an app only from whoever made it, so they go through [a small server](../docs/push.md) that learns nothing about your work. That one runs
   nowhere yet. An app that you build yourself has none, unless you [give it a service of your own](#notifications-in-your-own-build).
 
@@ -96,6 +102,7 @@ xcrun simctl list devices                                        # for the id of
 SLASH_RC_SIMULATOR=<id> node --test ios/test/screens.test.mjs    # the app itself, tapped, against a real daemon
 SLASH_RC_SIMULATOR=<id> node --test ios/test/rings.test.mjs      # its notifications, from the switch to the lock screen. The test rings
 SLASH_RC_SIMULATOR=<id> node --test ios/test/signin.test.mjs     # signing in: iOS's question, its window, and the way back
+SLASH_RC_SIMULATOR=<id> node --test ios/test/sharing.test.mjs    # people, sharing, suggestions and commands, in the demo and for real
 node ios/test/pictures.mjs <id> <folder>                         # a picture of every state, with made-up names
 SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app: the web app in the simulated iPhone's Safari
 ```
@@ -104,6 +111,7 @@ SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app:
 Swift code in place of the JavaScript, so it also compares the words of the two apps, and tries the rules at the door with the Swift code at either
 end and at both. `account.test.mjs` signs in at the account service's own code, with somebody in GitHub's place. `door.test.mjs` goes on from there:
 new phones, computers that are in no account, a phone that sleeps, a service that doesn't answer. `outside.test.mjs` has a computer that lies.
+`people.test.mjs`, `guests.test.mjs` and `orders.test.mjs` are about user names, guests and their suggestions, and models and commands.
 `bell.test.mjs` plays iOS and Apple, and opens the phone's addresses with the push service's own code. Without a Mac or without Swift, the tests
 that need it skip themselves and say so. Nothing is signed with an account, and no window opens. `screens.test.mjs`, `rings.test.mjs`,
 `signin.test.mjs` and `pictures.mjs` forget the computers that the simulated iPhone was paired with, and the first and the last leave pictures in its

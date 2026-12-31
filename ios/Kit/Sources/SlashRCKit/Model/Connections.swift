@@ -86,6 +86,7 @@ public final class Connections {
   @ObservationIgnored private var watchers = 0
   @ObservationIgnored private var asking: Task<Void, Never>?
   @ObservationIgnored private var isAgain = false
+  @ObservationIgnored package static var patience = Duration.seconds(3) // for the event `manages`
 
   init(_ computer: Computer, _ phone: Phone) { (self.computer, self.phone) = (computer, phone) }
 
@@ -95,6 +96,14 @@ public final class Connections {
   /// What it is called between other words, and at the beginning of a sentence.
   var at: String { computer.name.isEmpty ? "your computer" : phone.name(of: computer) }
   private var short: String { at.cut(Connected.name) }
+
+  /// Other people who were let in there.
+  public var guests: [Guest] { said?.guests ?? [] }
+  /// Whoever a computer says was let in still is. Of a phone that another phone has let in there is a sentence of its own.
+  func has(_ one: Phone.Arrival) -> Bool {
+    guard let said else { return false }
+    return one.kind == .guest ? guests.contains { $0.handle == one.name } : said.isAll && said.phones.contains { $0.name == one.name && $0.by == nil && !$0.isMe }
+  }
 
   // MARK: Asking
 
@@ -121,13 +130,24 @@ public final class Connections {
         guard way.round == round, way.live else { continue } // that was on a connection that has ended
         switch got {
         case .success(let new):
+          let isNew = said?.isAll == false && new.isAll
           (said, told, askedAt, failed) = (new, .now, began, nil)
+          if isNew { renew() }
           if new.isAll { phone.meets(new, at: computer) }
         case .failure(let e): failed = Self.reason(e)
         }
         owned()
       } while isAgain && isLive
       asking = nil
+    }
+  }
+
+  /// This phone manages the computer now. What that lets it do comes by itself, on the connection that is there. An older computer says it only on a new one.
+  private func renew() {
+    let ways = phone.together(with: computer).map { ($0, $0.round) }
+    Task {
+      guard await elapsed(Self.patience) else { return }
+      for (way, round) in ways where !way.takesNames && way.round == round { way.link.renew() }
     }
   }
 
@@ -282,6 +302,16 @@ public final class Connections {
     if places > 0, !q.endsSheet || isError { outcome = toast } else { phone.show(toast) }
   }
 
+  /// Before somebody who was let in to watch is let in no more.
+  public func removes(_ g: Guest) -> Question {
+    Question(
+      title: "Remove \(g.handle) from \(short)?", text: "They’re out at once, on all their phones, and see nothing there any more. To come back they need a new number.", yes: "Remove", key: g.id,
+      requests: [("DELETE", "/api/guests/\(g.id)", [:])], endsSheet: true, done: { _ in ("Removed", "\(g.handle) sees nothing on \(self.short) any more.") },
+      undone: "\(g.handle) is out, and would be let in again after a restart of slash-rc.", failed: "Couldn’t remove \(g.handle)")
+  }
+  /// Something there can be changed from this phone, right now.
+  public var changes: Bool { isAble }
+
   private func removes(_ p: Connected.Device, _ known: Connected) -> Question {
     let who = p.name.cut(Connected.name), at = short, opened = known.opened(by: p.id)
     let twin = known.hasTwin(p) ? "This is the one that was paired \(p.created?.day ?? "before"), \(p.last). " : "", closes = opened.isEmpty ? "" : " What it has opened in a chat app closes with it: \(opened.listed())."
@@ -414,8 +444,9 @@ extension Phone {
   }
 
   /// Changes something there. On the way that this phone has at home the computer takes that only from there, so it goes through Cloud otherwise.
+  /// A session goes by the way that it came: over the other one the computer may not show it to this phone.
   func manage(_ c: Computer, _ method: String, _ path: String, _ body: JSON, timeout: Duration = .seconds(15)) async throws -> JSON {
-    let way = front(of: c)
+    let way = c.live && path.hasPrefix("/api/sessions/") ? c : front(of: c)
     do { return try await way.decisive(method, path, body, timeout: timeout) } catch let e as LinkError where e.status == 403 && e.code == "network" {
       guard let other = partner(of: way), other.live else { throw e }
       return try await other.decisive(method, path, body, timeout: timeout)

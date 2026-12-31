@@ -11,10 +11,12 @@ struct Settings: View {
 
   var body: some View {
     let conversation = phone.conversation, session = conversation?.session
-    Sheet(title: session == nil ? "Settings" : "Where this session is open") {
-      if let conversation, let session {
+    Sheet(title: session == nil ? "Settings" : "This session") {
+      if let conversation, session != nil, !conversation.isGuest { Choices(conversation: conversation) }
+      if let conversation, session != nil, conversation.isGuest { Watched(conversation: conversation) } else if let conversation, let session {
         let stopping = phone.connections(of: conversation.computer).stopping(session, on: conversation.computer)
         VStack(alignment: .leading, spacing: 12) {
+          Text("Where it is open").style(Theme.body, bold: true).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
           Places(conversation: conversation)
           Button { stops = true } label: { Text(verbatim: stopping.button) }.buttonStyle(.panel(isWide: true)).disabled(!conversation.computer.live)
           Say(verbatim: "\(session.tool.who) keeps working on the computer.")
@@ -63,6 +65,30 @@ struct Settings: View {
   private var licences: String {
     let typeface = Bundle.main.url(forResource: "FONT-LICENSES", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     return "\(typeface ?? "")\n\nMarked, which reads the plans\n\n\(Markdown.licence)"
+  }
+}
+
+/// Another name and another model, for the session on the screen.
+private struct Choices: View {
+  let conversation: Conversation
+  @Environment(\.show) private var show
+  @State private var isAsking = true
+
+  var body: some View {
+    let last = conversation.orders.last { $0.what == .model && $0.isUnderway }, model = conversation.menu?.model ?? ""
+    if conversation.computer.takesNames {
+      VStack(alignment: .leading, spacing: 0) {
+        Rule()
+        Button { show(.rename) } label: { Listed(name: "Rename session", says: conversation.session?.title, isMark: true) { Chevron() } }.buttonStyle(RowButton())
+        if conversation.session?.orders == .ok {
+          Button { show(.model) } label: { Listed(name: "Model", says: last?.words ?? (model.isEmpty ? isAsking ? "Asking…" : nil : SessionMenu.title(model)), isMark: true) { Chevron() } }.buttonStyle(RowButton())
+        } else if let why = conversation.noOrders { Say(verbatim: why).padding(.top, 10) }
+      }
+      .task {
+        if conversation.session?.orders == .ok { await conversation.loadMenu() }
+        isAsking = false
+      }
+    }
   }
 }
 
@@ -237,6 +263,7 @@ struct ComputerSheet: View {
   let computer: Computer
   let isAway: Bool
   @Environment(Phone.self) private var phone
+  @Environment(\.show) private var show
   @State private var asks = false
 
   var body: some View {
@@ -256,6 +283,7 @@ struct ComputerSheet: View {
           ("Version", [way.version.isEmpty ? "—" : way.version]),
         ])
       }
+      if way.takesNames, way.live { Button("Rename computer") { show(.renameComputer(computer.id)) }.buttonStyle(.panel(isWide: true)) }
       if let away = phone.away(of: computer) { AwayPart(computer: computer, away: away, isAskedFor: isAway) }
       Button("Unpair this phone") { asks = true }.buttonStyle(.panel(.danger, isWide: true)).padding(.top, 8) // well apart
     }

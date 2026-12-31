@@ -7,6 +7,8 @@ public enum Words {
   private static let plain = Script("plain")
   private static let names = Script("names", more: "{ called: (a, b) => `${FIRST[a]} ${SECOND[b]}` }")
 
+  private static let guest = Script("guest")
+
   private static func call(_ script: Script, _ function: String, _ arguments: JSON) -> JSON {
     (try? script.call(function, String(decoding: arguments.bytes, as: UTF8.self))) ?? .null
   }
@@ -15,7 +17,7 @@ public enum Words {
   public static func canDo(_ at: String) -> String { call(words, "canDo", [.text(at)]).text ?? "" }
 
   /// What a session is doing.
-  public static func state(_ state: Session.State) -> String { call(words, "state", [.text(state.rawValue)]).text ?? "" }
+  public static func state(_ state: String) -> String { call(words, "state", [.text(state)]).text ?? "" }
 
   /// What became of a prompt. `by`: the phone it was done on or, with `app`, who did it in that chat app.
   package static func outcome(_ how: String, by: String? = nil, app: String? = nil) -> String {
@@ -70,6 +72,15 @@ public enum Words {
   package static func atDoor(_ end: String, _ code: String, account: String?, _ about: JSON) -> LinkError {
     LinkError(message: call(words, "atDoor", [.text(end), .text(code), account.map { about.with("account", .text($0)) } ?? about]).text ?? "", code: code, data: about)
   }
+
+  /// The same at a guest's door.
+  static func atGuestDoor(_ end: String, _ code: String, _ guest: DoorGuest, account: String?, _ about: JSON) -> LinkError {
+    let known = account.map { about.with("account", .text($0)) } ?? about
+    return LinkError(message: call(Self.guest, "atGuestDoor", [.text(end), .text(code), known, ["of": .text(guest.of), "as": .text(guest.who)]]).text ?? "", code: code, data: about)
+  }
+
+  /// The user name in what somebody typed: "ada" for " @Ada ", or "" if it can't be one.
+  public static func handle(_ typed: String) -> String { call(guest, "handleOf", [.text(typed)]).text ?? "" }
 
   /// What a computer is called in somebody's account, by how its key begins there: "amber falcon". It shows the same two words itself.
   package static func computer(_ key: String) -> String {
