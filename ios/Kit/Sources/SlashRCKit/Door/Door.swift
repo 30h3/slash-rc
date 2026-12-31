@@ -26,9 +26,12 @@ public final class Door {
     public let missing: [String], lost: Int
     /// The other device broke off before it was done, so there may be more.
     public let isCutShort: Bool
+    /// Whose guest this phone is there. Then none of the computers has a name here: which ones somebody else has is theirs to know.
+    public var guest: DoorGuest?
 
     /// What stands above the sessions once: the beginning, which is what matters, and the rest.
     public var words: (first: String, rest: String) {
+      if let guest { return ("You’re in.", " When \(guest.of) shares a session, it’s here.") }
       let at = computers.map { $0.cut(Connected.name) }.listed(), who = from.cut(Connected.name), n = missing.count + lost
       let add = "ap Connections and the button at the end of the page, then Show a number."
       var says = " on \(at).\(isNew && at != who ? " \(who) let it in." : "")"
@@ -51,6 +54,8 @@ public final class Door {
   /// Why nobody can be reached right now. It goes on by itself then.
   public private(set) var trouble: String?
 
+  /// At somebody else's door: whose, and as whom this phone waits there. Both stand beside the number, since they have to be right, too.
+  public let guest: DoorGuest?
   private let outside: DoorOutside
   private let name: String
   /// Pairs with the computer that a code is from, and gives what that is called. Nil: nobody is there for it any more.
@@ -65,12 +70,14 @@ public final class Door {
   @ObservationIgnored package var onEnd: (Result<DoorPhone.In, any Error>) -> Void = { _ in }
 
   /// `name`: what this phone is called on the device that lets it in, and on the computers.
-  package init(_ outside: DoorOutside, name: String, enter: @escaping (_ code: String) async throws -> (name: String, isNew: Bool)?) { (self.outside, self.name, self.enter) = (outside, name, enter) }
+  package init(_ outside: DoorOutside, name: String, guest: DoorGuest? = nil, enter: @escaping (_ code: String) async throws -> (name: String, isNew: Bool)?) {
+    (self.outside, self.name, self.guest, self.enter) = (outside, name, guest, enter)
+  }
 
   /// Waits there with a number, or with a new one. `isTapped`: somebody wants it, however many others have come.
   package func stand(isTapped: Bool = false) {
     run?.cancel()
-    let end = DoorPhone(outside, name: name)
+    let end = DoorPhone(outside, name: name, guest: guest)
     (self.end, state, trouble, asleep, woke, others) = (end, .opening, nil, nil, nil, .none)
     let isNow = { [weak self] in self?.end === end }
     var pairs: [Task<(name: String, isNew: Bool)?, any Error>] = []
@@ -82,7 +89,7 @@ public final class Door {
     end.onTried = { [weak self, outside] asleep in // also if there is another number by now
       guard let self else { return }
       tried += 1
-      if asleep { woke = Words.atDoor("phone", "asleep", account: outside.account, [:]).message } else { others = .now }
+      if asleep { woke = outside.no("phone", "asleep", guest, [:]).message } else { others = .now }
       onTried(tried, asleep)
     }
     end.onTrouble = { [weak self] e in if isNow() { self?.trouble = e?.message } }
@@ -106,11 +113,12 @@ public final class Door {
       trouble = nil
       let got = try? went.get()
       if case .entering(let from) = state, !computers.isEmpty || !old.isEmpty {
-        state = .isIn(In(from: from, computers: (computers.isEmpty ? old : computers).sorted(), isNew: !computers.isEmpty, missing: got?.missing ?? [], lost: lost, isCutShort: got?.isWhole != true))
+        state = .isIn(In(from: from, computers: (computers.isEmpty ? old : computers).sorted(), isNew: !computers.isEmpty, missing: got?.missing ?? [], lost: lost, isCutShort: got?.isWhole != true, guest: guest))
       } else if case .failure(let error) = went {
         state = .over((error as? LinkError)?.message ?? "")
       } else {
-        state = .over("The number was typed on \(got?.from ?? "another device"), but no computer has answered this phone. One has to be awake and online. Then start again with a new number.")
+        let typed = guest.map { "@\($0.of) typed the number" } ?? "The number was typed on \(got?.from ?? "another device")"
+        state = .over("\(typed), but no computer has answered this phone. One has to be awake and online. Then start again with a new number.")
       }
     }
   }

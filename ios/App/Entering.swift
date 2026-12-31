@@ -87,6 +87,11 @@ struct Entering: View {
       ways(account, only: others)
     }
     if let person = account.person { Whose(person: person, account: account) }
+    if account.person != nil {
+      Rule().padding(.vertical, 6)
+      Say("**Does somebody want to share a session with you?** That needs no computer of your own.", isLoud: true)
+      PeoplePart(account: account)
+    }
   }
 
   @ViewBuilder private func at(_ door: Door, _ account: Account, _ hasComputers: Bool) -> some View {

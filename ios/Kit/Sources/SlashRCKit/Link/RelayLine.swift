@@ -16,7 +16,13 @@ package struct RelayAddress: Sendable, Equatable {
 }
 
 /// `code` is the WebSocket close code: see the table in docs/cloud/protocol.md. 1006 is a connection that couldn't be made, or was lost.
-package struct RelayError: Error, Equatable { package let code: Int }
+package struct RelayError: Error, Equatable {
+  /// Which limit it was, if the code is 4429: the computer's amount for the day, or calls that came too often. A relay from before that doesn't say.
+  package enum Limit: String, Sendable { case day, calls }
+
+  package let code: Int
+  package var limit: Limit?
+}
 
 /// One connection to a relay, signed in. Once the computer has picked up it carries only encrypted frames. web/relay.js is the other
 /// implementation.
@@ -30,6 +36,7 @@ package final class RelayLine {
   private let session: URLSession
   private let socket: URLSessionWebSocketTask
   package private(set) var ended: Int?
+  private var limit: RelayError.Limit?
 
   /// `origin`: where the app for this relay lives. A relay takes phones only from there.
   package init(_ relay: RelayAddress, origin: String) {
@@ -82,15 +89,16 @@ package final class RelayLine {
   }
 
   private func receive() async throws -> URLSessionWebSocketTask.Message {
-    if let ended { throw RelayError(code: ended) }
+    if let ended { throw RelayError(code: ended, limit: limit) }
     do {
       let m = try await socket.receive()
       if let ended { throw RelayError(code: ended) }
       return m
     } catch {
       let code = socket.closeCode.rawValue
+      if ended == nil, code == 4429 { limit = socket.closeReason.flatMap { .init(rawValue: String(decoding: $0, as: UTF8.self)) } }
       end(code == 0 ? 1006 : code)
-      throw RelayError(code: ended ?? 1006)
+      throw RelayError(code: ended ?? 1006, limit: limit)
     }
   }
 

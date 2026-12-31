@@ -3,7 +3,7 @@
 import http from "node:http";
 import https from "node:https";
 import { handle } from "../../accounts/src/accounts.mjs";
-import { RELAY_KEY, WEB_APP, service } from "../../accounts/test/support.mjs";
+import { APPLE, RELAY_KEY, WEB_APP, service } from "../../accounts/test/support.mjs";
 import { freePort, sleep } from "../../test/support/daemon.mjs";
 import { named } from "./world.mjs";
 
@@ -18,13 +18,30 @@ export const computer = (name) => ({ env: { NODE_OPTIONS: `${named(name).env.NOD
 export const GITHUB = "https://github.com";
 const PASSED_ON = /^(authorization|cookie|content-type|origin|sec-fetch-site|user-agent)$/;
 
+// With a certificate, and at the same address without one, for a phone that is only a program and doesn't take ours. The address is part of what two devices say to
+// each other, so it has to be the same for both.
+function both(tls, serve) {
+  const open = http.createServer(serve), server = https.createServer(tls, serve), [shut] = server.listeners("connection");
+  server.removeAllListeners("connection");
+  server.on("connection", (socket) => {
+    socket.on("error", () => {});
+    socket.once("readable", () => {
+      const first = socket.read();
+      if (!first) return;
+      socket.unshift(first);
+      if (first[0] === 0x16) shut.call(server, socket); else open.emit("connection", socket);
+    });
+  });
+  return server;
+}
+
 export class Accounts {
   // isAway: nobody answers. lose: a request, such as "POST /v1/claims", that is done and whose answer gets lost. instead: what somebody else answers
   // to a request, by its name: (said, res) => void. first: what happens before one is answered. losesHalf: the first answer to each request gets lost, and the second one arrives. ahead: by how many
   // milliseconds its clock is. port, tls: for a window that shows pages itself, which takes this only over https. GitHub's page is one of ours then.
   static async start(t, { port, tls } = {}) {
     const a = new Accounts(), listen = async (serve, at = 0) => {
-      const server = tls ? https.createServer(tls, serve) : http.createServer(serve);
+      const server = tls ? both(tls, serve) : http.createServer(serve);
       await new Promise((r) => { server.listen(at, "127.0.0.1", r); });
       t.after(() => { server.closeAllConnections(); server.close(); });
       return `${tls ? "https" : "http"}://127.0.0.1:${server.address().port}`;
@@ -32,8 +49,8 @@ export class Accounts {
     port ??= await freePort();
     Object.assign(a, { github: tls ? await listen((req, res) => a.page(req, res)) : GITHUB, heard: [], said: [], open: new Map(), isAway: false, lose: "", losesHalf: false, asked: {}, ahead: 0, instead: {}, first: {}, jar: {} });
     a.url = await listen((req, res) => a.answer(req, res), port);
-    a.s = service({ ORIGIN: a.url, APPS: { ios: BACK, web: WEB_APP }, GITHUB_SITE: a.github });
-    a.s.time = { get now() { return Date.now() + a.ahead; }, clock: () => Date.now() + a.ahead, sleep };
+    a.s = service({ ORIGIN: a.url, APPS: { ios: BACK, web: WEB_APP }, GITHUB_SITE: a.github, APPLE });
+    a.s.time = a.s.apple.time = { get now() { return Date.now() + a.ahead; }, clock: () => Date.now() + a.ahead, sleep };
     return a;
   }
 
@@ -50,7 +67,7 @@ export class Accounts {
     if (this.instead[name]) return this.instead[name]({ body, headers: req.headers }, res);
     const later = [], request = new Request(`${this.url}${req.url}`, { method: req.method, headers: [...headers, ["cf-connecting-ip", "192.0.2.10"]], body: /GET|HEAD/.test(req.method) || !body ? undefined : body });
     const r = await handle(request, this.s.env, {
-      now: this.s.time.now, clock: this.s.time.clock, sleep, fetch: (address, more) => this.s.github.fetch(String(address).replace(this.github, GITHUB), more), wait: (promise) => later.push(promise),
+      now: this.s.time.now, clock: this.s.time.clock, sleep, fetch: (address, more) => (String(address).startsWith("https://appleid.apple.com/") ? this.s.apple.fetch(address, more) : this.s.github.fetch(String(address).replace(this.github, GITHUB), more)), wait: (promise) => later.push(promise),
     });
     await Promise.all(later);
     if (this.lose === name) { this.lose = ""; return req.socket.destroy(); }
@@ -112,4 +129,10 @@ export const comes = (p, address) => p.do("came", { with: address ?? null });
 export async function signsIn(p, a, n, who) {
   const { page } = await next(p, n);
   await comes(p, await a.goes(page, who));
+}
+// With Apple there is no window: the phone's own sheet gives a code.
+export async function signsInWithApple(p, a, n, person = "001234.0123456789abcdef0123456789abcdef.0930") {
+  const { nonce } = await next(p, n);
+  a.s.apple.person = person;
+  await comes(p, a.s.apple.code({ nonce }));
 }

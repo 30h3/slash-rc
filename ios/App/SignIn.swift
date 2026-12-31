@@ -150,7 +150,7 @@ struct AccountPart: View {
       Button("Delete it", role: .destructive) { Task { await account.delete() } }
       Button("Keep it", role: .cancel) {}
     } message: {
-      Text("Your computers stop using Cloud within minutes, or within three days if they can't reach us. At home everything goes on.\n\nAll that your account's page shows goes at once, and you're signed out everywhere. For up to 30 days Cloudflare can still bring back earlier states of our database.")
+      Text("Your computers stop using Cloud within minutes, or within three days if they can't reach us. At home everything goes on.\n\nAll that your account's page shows goes at once, and you're signed out everywhere. Fingerprints that only we can make stay. For 90 days: of your user names, so that nobody passes for you, and you can't have them back in that time either; and of you, with the days on which you picked them. With whoever has blocked you or said no to you: of you, so that this holds if you sign up again. For up to 30 days Cloudflare can still bring back earlier states of our database.")
     }
   }
 }

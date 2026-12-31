@@ -45,6 +45,8 @@ private func outside(_ who: String, _ m: JSON) -> DoorOutside {
     now: { now(who, "clock").int ?? 0 }, sleep: { ms in _ = try? await later(who, "sleep", ["ms": JSON(ms)]) }, random: { Bytes(b64u: now(who, "random", ["count": JSON($0)]).text ?? "") ?? [] })
 }
 
+private func guest(_ m: JSON) -> DoorGuest? { DoorGuest(of: m["guest"]["of"].text ?? "", as: m["guest"]["as"].text ?? "") }
+
 private func about(_ error: any Error) -> JSON {
   let e = error as? LinkError ?? LinkError(message: "", code: "left")
   return ["message": .text(e.message), "code": .text(e.code), "data": e.data]
@@ -55,7 +57,7 @@ func atDoor(_ m: JSON) async throws -> JSON {
   switch m["do"].text {
   // This phone wants in. "stand": it waits there with a number, or with another one.
   case "door":
-    let door = Door(outside(who, m), name: m["name"].text ?? "") { _ in ("", true) }
+    let door = Door(outside(who, m), name: m["name"].text ?? "", guest: guest(m)) { _ in ("", true) }
     var shown: String?
     door.onState = { state in
       let number: String? = if case .number(let n) = state { n } else { nil }
@@ -71,19 +73,21 @@ func atDoor(_ m: JSON) async throws -> JSON {
     }
     door.onTried = { n, asleep in say(event.with("e", "tried").with("n", JSON(n)).with("asleep", .bool(asleep))) }
     doors[who] = door
+  // Whether these can be the two at a guest's door.
+  case "two": return .bool(guest(m) != nil)
   case "stand": doors[who]?.stand(isTapped: m["tapped"].bool == true)
   case "leave the door": doors[who]?.leave()
   case "wake": doors[who]?.wake()
 
   // This one is in, and lets in another. "more": a code that somebody has made for it, or who couldn't. "given": nothing more comes.
-  case "device": devices[who] = DoorDevice(outside(who, m), from: m["from"].text ?? "")
+  case "device": devices[who] = DoorDevice(outside(who, m), from: m["from"].text ?? "", guest: guest(m))
   case "let in":
     let typed = m["number"].text ?? ""
     letting[who] = Task {
       do {
-        let went = try await devices[who]!.letIn(typed) { name, more in
+        let went = try await devices[who]!.letIn(typed) { name, person, more in
           gives[who] = more
-          _ = try await later(who, "give", ["name": .text(name)])
+          _ = try await later(who, "give", ["name": .text(name), "person": JSON(person)])
         }
         say(event.with("e", "end").with("ok", ["name": .text(went.name), "got": JSON(went.got)]))
       } catch { say(event.with("e", "end").with("error", about(error))) }

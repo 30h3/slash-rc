@@ -19,6 +19,8 @@ public final class Account {
   public struct Person: Sendable, Equatable {
     public let name: String
     public let by: Way?
+    /// What they are called among people here, if they have picked a user name. `name` is what the account is called at whoever vouches for them.
+    public internal(set) var handle: String?
     /// "octocat (GitHub)"
     public var words: String { by.map { "\(name) (\($0.name))" } ?? name }
   }
@@ -50,6 +52,15 @@ public final class Account {
   public private(set) var problem: String?
   /// Whose account has just been deleted.
   public private(set) var gone: Person?
+  /// They have signed in with Apple, where nobody is asked for a user name, and have none: this is the moment to offer one, until `later` or a name.
+  public private(set) var offersName = false
+  /// From which day on they can pick a user name, or change it. Nil: now, as far as the service has said.
+  public private(set) var nextName: Date?
+  /// A user name is on its way, and what was wrong with the last one.
+  public private(set) var isNaming = false
+  public private(set) var nameProblem: String?
+  /// Whom they are connected with.
+  @ObservationIgnored public private(set) lazy var people = People(self)
   /// How many places on the screen show these. Once there is none, that is old news.
   @ObservationIgnored public var places = 0 { didSet { if places == 0 { (problem, gone) = (nil, nil) } } }
 
@@ -80,11 +91,15 @@ public final class Account {
   /// The app has started, and this is what it had kept.
   func start(_ entry: JSON) {
     guard entry["at"].text == origin, let token = entry["token"].text, Bytes(key: token) != nil, let name = entry["name"].text else { return }
-    (self.token, person) = (token, Person(name: name, by: entry["by"].text.flatMap(Way.init)))
+    (self.token, person) = (token, Person(name: name, by: entry["by"].text.flatMap(Way.init), handle: entry["handle"].text))
+  }
+  private func entry(_ token: String, _ person: Person) -> JSON {
+    ["v": 1, "at": .text(origin), "token": .text(token), "name": .text(person.name), "by": JSON(person.by?.rawValue), "handle": JSON(person.handle)]
   }
 
   private func forget() {
     (token, person) = ("", nil)
+    forgetNames()
     phone?.remove(Self.entry)
   }
 
@@ -115,12 +130,14 @@ public final class Account {
     if !token.isEmpty { asks = asks.with("signin", .text(token)) } // one that was here before ends with it
     let said = try await ask("POST", way == .apple ? "signin/apple" : "signin", asks)
     guard let new = said["token"].text, Bytes(key: new) != nil, let name = said["name"].text?.brief, !name.isEmpty else { throw Self.no("later") }
-    let person = Person(name: name, by: said["by"].text.flatMap(Way.init))
-    guard phone?.save(["v": 1, "at": .text(origin), "token": .text(new), "name": .text(name), "by": JSON(person.by?.rawValue)], as: Self.entry) == true else {
+    let person = Person(name: name, by: said["by"].text.flatMap(Way.init), handle: Self.handle(in: said))
+    guard phone?.save(entry(new, person), as: Self.entry) == true else {
       _ = try? await ask("POST", "signout", as: new)
       throw LinkError(message: "This iPhone couldn't keep your sign-in. Unlock it, then try again.", code: "keys")
     }
     (token, self.person) = (new, person)
+    forgetNames()
+    if way == .apple, person.handle == nil, said.members.contains(where: { $0.name == "handle" }) { Task { await offer() } }
   }
 
   static func challenge(for secret: String) -> String { Bytes(SHA256.hash(data: Data(secret.utf8))).b64u }
@@ -138,6 +155,76 @@ public final class Account {
     if let code = only("code"), Bytes(key: code) != nil { return code }
     let why = only("error") ?? "code"
     throw why == "declined" ? Closed() : no(why, way) // at the other site they said no, which is as good as closing the window
+  }
+
+  // MARK: A user name
+
+  private static func handle(in said: JSON) -> String? { said["handle"].text.flatMap { !$0.isEmpty && Words.handle($0) == $0 ? $0 : nil } }
+
+  private func forgetNames() {
+    (offersName, nextName, nameProblem, isNaming) = (false, nil, nil, false)
+    people.forget()
+  }
+
+  /// What an answer says of this person. One from an older service says nothing of user names.
+  func learn(_ said: JSON) {
+    guard var now = person, said.members.contains(where: { $0.name == "handle" }) else { return }
+    now.handle = Self.handle(in: said)
+    if now != person {
+      person = now
+      _ = phone?.save(entry(token, now), as: Self.entry)
+    }
+    if now.handle != nil { offersName = false }
+  }
+
+  /// Reads what they are called, and from when on that can be changed. For a screen that shows it, once it opens.
+  public func look() async { _ = try? await me() }
+
+  private func me() async throws -> JSON {
+    let said = try await asMe("GET", "me")
+    learn(said)
+    nextName = Date(day: said["next"])
+    return said
+  }
+
+  /// Somebody who had an account before can have to wait for another name, and isn't asked for one until then.
+  private func offer() async {
+    await look()
+    if let person, person.handle == nil, nextName == nil { offersName = true }
+  }
+  public func later() { offersName = false }
+
+  /// Takes this user name in place of the one they have, if any. Returns whether they have it now; if not, `nameProblem` says why. Nothing repeats it.
+  @discardableResult
+  public func pick(_ typed: String) async -> Bool {
+    guard !isNaming, person != nil else { return false }
+    let name = Words.handle(typed)
+    guard !name.isEmpty else {
+      nameProblem = "It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another."
+      return false
+    }
+    (isNaming, nameProblem) = (true, nil)
+    defer { isNaming = false }
+    do {
+      let said = try await asMe("POST", "handle", ["handle": .text(name)])
+      learn(said)
+      nextName = Date(day: said["next"])
+      return person?.handle == name
+    } catch is Closed {} catch let e as LinkError {
+      if let next = Date(day: e.data["next"]) { nextName = next }
+      nameProblem = switch e.code {
+      case "taken": "You can’t have that one. Try another."
+      case "soon": waitsForName ?? e.message
+      default: e.message
+      }
+    } catch {}
+    return false
+  }
+
+  /// Why no name can be picked right now, or nil if one can.
+  public var waitsForName: String? {
+    guard let nextName else { return nil }
+    return person?.handle == nil ? "You can pick one \(nextName.day). You picked one not long ago, before you deleted your account." : "You can change it again \(nextName.day)."
   }
 
   // MARK: What it is for
@@ -167,9 +254,20 @@ public final class Account {
 
   /// How many computers are in this account.
   func computers() async throws -> Int {
+    try await me()["computers"].count(9999) ?? 0
+  }
+
+  /// A request of whoever is signed in. Throws `Closed` if by its answer that is somebody else, or nobody.
+  func asMe(_ method: String, _ path: String, _ body: JSON = .null) async throws -> JSON {
     let now = token
-    do { return try await ask("GET", "me", as: now)["computers"].count(9999) ?? 0 } catch let e as LinkError where e.code == "signin" {
-      if token == now { forget() }
+    guard !now.isEmpty else { throw Self.no("signin") }
+    do {
+      let said = try await ask(method, path, as: now, body)
+      guard token == now else { throw Closed() }
+      return said
+    } catch let e as LinkError {
+      guard token == now else { throw Closed() }
+      if e.code == "signin" { forget() }
       throw e
     }
   }
@@ -249,7 +347,11 @@ public final class Account {
     let session = session, asked = request
     guard let (status, data) = try? await within(patience, { try await Incoming.whole(asked, in: session, most: most) }) else { throw Self.no("network") }
     let said = (try? JSON(Bytes(data))) ?? .null
-    guard (200..<300).contains(status) else { throw Self.no(status == 429 ? "often" : said["error"]["code"].text ?? "") }
+    guard (200..<300).contains(status) else {
+      var e = Self.no(status == 429 ? "often" : said["error"]["code"].text ?? "")
+      e.data = said["error"]
+      throw e
+    }
     return said
   }
 

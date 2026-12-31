@@ -8,7 +8,11 @@ package struct DoorRun: Sendable {
   /// What the two are called in it: a device that the number was typed on comes for a visit, to the door of the phone that shows it.
   package enum End: String, Sendable { case visit, door }
 
-  package static let name = "slash-rc door v1"
+  /// What the two make their key from begins with this. At a guest's door it is another name, and the two user names are in it as well, so whoever means the one
+  /// kind of door never understands somebody who means the other, nor another guest.
+  private static func name(_ guest: DoorGuest?) -> String { guest == nil ? "slash-rc door v1" : "slash-rc guest door v1" }
+  /// How the device's first text begins.
+  package static func first(_ guest: DoorGuest?) -> UInt8 { guest == nil ? 1 : 2 }
 
   /// This end's half, for the other one.
   package let point: Bytes
@@ -18,14 +22,15 @@ package struct DoorRun: Sendable {
   private let end: End
   private let secret: Bytes
   private let sid: Bytes
+  private let guest: DoorGuest?
   private var theirs = Bytes() // what the other one's tag is made of
   private var mac = SymmetricKey(data: Bytes())
   private var channel: Channel?
 
   /// `secret`: 32 random bytes, for this one run and never again.
-  package init(_ end: End, number: String, host: String, door: Bytes, visit: Bytes, secret: Bytes) throws {
-    (self.end, self.secret, sid) = (end, secret, door + visit)
-    point = try Noise.KeyPair(secret: secret).shared(with: Self.start(from: Self.text(number: number, host: host, sid: sid)))
+  package init(_ end: End, number: String, host: String, door: Bytes, visit: Bytes, guest: DoorGuest? = nil, secret: Bytes) throws {
+    (self.end, self.secret, sid, self.guest) = (end, secret, door + visit, guest)
+    point = try Noise.KeyPair(secret: secret).shared(with: Self.start(from: Self.text(number: number, host: host, sid: sid, guest)))
   }
 
   /// With the other end's half both have the same keys, if they mean the same number, at the same door, on the same visit and at the same service.
@@ -38,7 +43,7 @@ package struct DoorRun: Sendable {
     theirs = named(other, isVisit ? .door : .visit)
     tag = Bytes(HMAC<SHA512>.authenticationCode(for: named(point, end), using: mac))
     func seals(_ end: End) -> Bytes {
-      HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: key), salt: Data(Self.name.utf8), info: Data(end.rawValue.utf8), outputByteCount: 32).withUnsafeBytes { Bytes($0) }
+      HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: key), salt: Data(Self.name(guest).utf8), info: Data(end.rawValue.utf8), outputByteCount: 32).withUnsafeBytes { Bytes($0) }
     }
     channel = Channel(sends: seals(end), hears: seals(isVisit ? .door : .visit))
   }
@@ -61,8 +66,9 @@ package struct DoorRun: Sendable {
 
   // MARK: Where the two begin
 
-  static func text(number: String, host: String, sid: Bytes) -> Bytes {
-    lv("CPace255") + lv(number) + lv(Bytes(repeating: 0, count: 111)) + lv(Bytes(name.utf8) + [0] + Bytes(host.utf8)) + lv(sid)
+  static func text(number: String, host: String, sid: Bytes, _ guest: DoorGuest? = nil) -> Bytes {
+    let channel = [name(guest), host] + (guest.map { [$0.of, $0.who] } ?? [])
+    return lv("CPace255") + lv(number) + lv(Bytes(repeating: 0, count: 111)) + lv(Bytes(channel.joined(separator: "\0").utf8)) + lv(sid)
   }
 
   /// A point that only whoever knows the text can have (Elligator 2).

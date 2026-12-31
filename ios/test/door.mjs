@@ -3,7 +3,7 @@
 // door.mjs?device the other way round.
 import { Door as WebDoor, Opener as WebOpener } from "../../web/door.js";
 import { fromB64u, toB64u } from "../../web/encode.js";
-import { Player, build, tells } from "./program.mjs";
+import { Player, ask, build, tells } from "./program.mjs";
 
 export * from "../../web/door.js";
 
@@ -17,10 +17,11 @@ const comes = (e) => Object.assign(new Error(e.message), { code: e.code === "net
 class End extends Player {
   constructor(what, given) {
     if (!(given.store?.load && given.store.save)) throw new Error("this end needs a store");
+    if (given.guest && !ask({ do: "two", guest: given.guest })) throw new Error("a guest's door needs two user names");
     super((m) => this[`on ${m.e}`](m));
     Object.assign(this, { store: given.store, given: { random: (n) => crypto.getRandomValues(new Uint8Array(n)), ...given }, open: new Map() });
-    const { host, name, from, account } = given;
-    this.tell(what, { host, name, from, account });
+    const { host, name, from, account, guest } = given;
+    this.tell(what, { host, name, from, account, guest });
   }
 
   // Time stands still until the app has done with it whatever there is to do.
@@ -35,11 +36,11 @@ class End extends Player {
     return tells(true);
   }
 
-  async "on later"({ what, n, path, said, ms, name }) {
+  async "on later"({ what, n, path, said, ms, name, person }) {
     const stops = new AbortController(), { signal } = stops, isOpen = () => this.open.delete(n);
     this.open.set(n, stops);
     try {
-      const ok = await (what === "ask" ? this.given.ask(path, said, { signal }) : what === "sleep" ? this.given.sleep(ms, signal) : this.gives(name, signal));
+      const ok = await (what === "ask" ? this.given.ask(path, said, { signal }) : what === "sleep" ? this.given.sleep(ms, signal) : this.gives(name, person, signal));
       if (isOpen()) this.tell("answer", { n, ok: ok ?? null });
     } catch (e) {
       if (isOpen()) this.tell("answer", { n, error: goes(e) });
@@ -76,14 +77,15 @@ class PhoneDoor extends End {
 class PhoneOpener extends End {
   constructor(given = {}) { super("device", given); }
   letIn(number, give, { signal } = {}) {
-    Object.assign(this, { give, failure: null });
+    Object.assign(this, { give, failure: null, about: {} });
     signal?.addEventListener("abort", () => this.tell("stop letting in"));
-    const ended = this.ended().catch((e) => { throw this.failure ?? e ?? Object.assign(new Error("called off"), { code: "away" }); });
+    const ended = this.ended().then((got) => ({ ...got, ...this.about })).catch((e) => { throw this.failure ?? e ?? Object.assign(new Error("called off"), { code: "away" }); });
     this.tell("let in", { number: typeof number === "string" ? number : "" });
     return ended;
   }
-  async gives(name, signal) {
-    try { await this.give({ name, signal }, ({ codes = [], missing = [] }) => this.tell("more", { codes, missing })); } catch (e) { this.failure = e; throw e; }
+  async gives(name, person, signal) {
+    this.about = this.given.guest ? { guest: { id: person, as: this.given.guest.as } } : {};
+    try { await this.give({ name, signal, ...this.about }, ({ codes = [], missing = [] }) => this.tell("more", { codes, missing })); } catch (e) { this.failure = e; throw e; }
   }
 }
 

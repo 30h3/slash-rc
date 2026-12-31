@@ -53,6 +53,12 @@ public final class Computer: Identifiable {
   /// It has said what it shares, at least once.
   public private(set) var loaded = false
   public private(set) var version = ""
+  /// Somebody else can be a guest there, and this phone manages who. A computer from before guests never says so.
+  public private(set) var takesGuests = false
+  /// This phone manages it, and it takes new names, and orders. One from before that never says so.
+  public private(set) var takesNames = false
+  /// How it may ring: whether this phone is a guest there, by the pairing or by what the computer says itself.
+  private(set) var isRungAsGuest: Bool
   /// This phone, as the computer knows it.
   public private(set) var pairedAs = ""
   public private(set) var pairedOn: Date?
@@ -60,6 +66,19 @@ public final class Computer: Identifiable {
     didSet { if let oldValue, oldValue !== conversation, oldValue.computer === self, !kept.contains(where: { $0 === oldValue }) { oldValue.forget() } }
   }
   public private(set) var stopping = false
+  /// By session: what guests suggest there, or as a guest what this phone has suggested, and of those what the computer hasn't listed yet.
+  var suggested: [String: [Suggestion]] = [:]
+  var suggesting: [String: [Suggestion]] = [:]
+  var deciding: Set<String> = [] // about which of them a tap is on its way
+  /// By session: what phones have ordered there.
+  var orders: [String: [Order]] = [:]
+  @ObservationIgnored var expected: [String: Set<String>] = [:]
+  @ObservationIgnored var heard: Set<String> = [] // the suggestions that somebody here has been told about
+  var clearing: Clearing?
+  /// Tests: how long to wait for the session that goes on in place of one that was cleared.
+  @ObservationIgnored package var clearedWithin = Duration.seconds(15)
+  /// Whom it says it has let in, in the last day.
+  var letIn: [LetInThere] = []
   /// What was written and not sent, by session. Only in memory, like everything here but the keys.
   var drafts: [String: Draft] = [:]
 
@@ -120,11 +139,11 @@ public final class Computer: Identifiable {
   @ObservationIgnored package var onEvent: (String, JSON, SessionCopy.Change?) -> Void = { _, _, _ in }
 
   package init(id: String, _ entry: Entry) {
-    (self.id, self.entry, name, cloud) = (id, entry, entry.name, entry.cloud)
+    (self.id, self.entry, name, cloud, isRungAsGuest) = (id, entry, entry.name, entry.cloud, entry.owner != nil)
     switch entry.keys {
     case .home(let keys): (way, link, me) = (.home, HomeLink(keys), keys.id)
     case .cloud(let keys): (way, link, me) = (.cloud, CloudLink(keys), keys.id)
-    case .demo: (way, link, me) = (.demo, DemoLink(), "")
+    case .demo: (way, link, me) = (.demo, DemoLink(owner: entry.owner), "")
     }
     link.watching = { [weak self] in self?.conversation?.copy.mark ?? .null }
     link.onEvent = { [weak self] in self?.on($0, $1) }
@@ -148,8 +167,9 @@ public final class Computer: Identifiable {
 
   /// What stands in the way, for as long as this phone can't be connected.
   public var trouble: String? {
-    switch status.state {
-    case .down: "\(status.detail.isEmpty ? "Can't reach your computer." : status.detail)\(way == .cloud && !status.detail.contains("awake") ? " It has to be awake and online." : "")"
+    if let owner { return guestTrouble(owner) }
+    return switch status.state {
+    case .down: "\(status.detail.isEmpty ? "Can't reach your computer." : status.detail)\(way == .cloud && status.code != "limit" && !status.detail.contains("awake") ? " It has to be awake and online." : "")"
     case .elsewhere: status.detail
     case .refused: "\(name.isEmpty ? "Your computer" : name) doesn't let this phone in. It was unpaired there, or another computer has its address on this network."
     case .unpaired: status.detail == "revoked" ? "This phone was unpaired on the computer." : "This phone was unpaired, or its pairing was lost."
@@ -196,7 +216,10 @@ public final class Computer: Identifiable {
     switch event {
     case "hello": hello(d)
     case "session":
-      guard let s = Session(d) else { break }
+      guard let s = Session(d, owner: owner) else { break }
+      if isGuest, let shared = s.shared, !sessions.contains(where: { $0.id == s.id }) {
+        onToast(Toast(title: "@\(shared.owner) shares a session with you", text: s.title, place: Place(computer: id, session: s.id)))
+      }
       sessions = arranged(sessions.filter { $0.id != s.id } + [s])
       onWay()
     case "gone":
@@ -207,6 +230,11 @@ public final class Computer: Identifiable {
     case "notice": notice(d)
     case "cloud": onCloud(Cloud(d), false)
     case "connections": onConnections()
+    case "manages" where !isGuest: manages(d)
+    case "computer": call(d["computer"].text)
+    case "suggestions": hearSuggestions(d)
+    case "order": hearOrder(d)
+    case "letin" where !isGuest: LetInThere(d).map { letIn.append($0) }
     default: break
     }
     onEvent(event, d, change)
@@ -214,24 +242,48 @@ public final class Computer: Identifiable {
 
   private func arranged(_ all: [Session]) -> [Session] { all.sorted { $0.comes(before: $1) } }
 
+  /// It has a name, and maybe a new one. A guest's phone hears none, and calls it by whose it is.
+  private func call(_ said: String?) {
+    guard !isGuest, let now = said?.brief, !now.isEmpty, now != entry.name else { return }
+    (name, entry.name) = (now, now)
+    onChange()
+  }
+
   private func hello(_ d: JSON) {
     round += 1
     (loaded, greeted) = (true, .now)
     version = (d["version"].text ?? "").brief
+    isRungAsGuest = isGuest || d["guest"].bool == true
     let device = d["device"]
     (me, pairedAs) = (device["id"].text ?? me, (device["name"].text ?? "").brief)
     pairedOn = Date(stamp: device["created"])
     let p = d["pictures"]
     limits = if let most = p["most"].count(100), most > 0, let bytes = p["bytes"].count(1 << 30), let piece = p["piece"].count(1 << 20), piece >= 1024 { Limits(most: most, bytes: bytes, piece: piece) } else { nil }
     let was = entry
-    if let now = d["computer"].text?.brief, !now.isEmpty { (name, entry.name) = (now, now) }
+    if !isGuest, let now = d["computer"].text?.brief, !now.isEmpty { (name, entry.name) = (now, now) }
     entry.since = entry.since ?? pairedOn
     if entry != was { onChange() }
-    sessions = arranged(d["sessions"].list.compactMap(Session.init))
+    sessions = arranged(d["sessions"].list.compactMap { Session($0, owner: owner) })
+    settle(d)
     let known = Set(sessions.map(\.id))
     for sid in Set([conversation?.id].compactMap(\.self) + kept.map(\.id) + (again + outbox).map(\.session)) where !known.contains(sid) { closed(sid) }
     onCloud(Cloud(d["cloud"]), true)
     onHello()
+  }
+
+  /// What only a phone that manages the computer gets: with the first word on a connection, or later, once somebody has said that it is their own.
+  private func settle(_ d: JSON) {
+    takesGuests = d["suggestions"].isList && !isGuest
+    takesNames = takesGuests || (d["orders"].isList && !isGuest)
+    letIn = isGuest ? [] : d["letin"].list.compactMap(LetInThere.init)
+    settleSuggestions(d)
+    settleOrders(d)
+  }
+
+  /// This phone may manage it from now on, or may not any more. What is connected there is asked anew.
+  private func manages(_ d: JSON) {
+    settle(d["on"].bool == true ? d : [:])
+    onConnections()
   }
 
   /// Its word on Cloud, whichever way it came.
@@ -243,7 +295,7 @@ public final class Computer: Identifiable {
   }
 
   /// What it has now to ring this phone with.
-  func keep(_ ring: Bell.Ring?) {
+  package func keep(_ ring: Bell.Ring?) {
     guard link.paired, entry.ring != ring else { return }
     entry.ring = ring
     onChange()
@@ -292,7 +344,7 @@ public final class Computer: Identifiable {
   }
 
   private func notice(_ d: JSON) {
-    guard let sid = d["sid"].text else { return }
+    guard !isGuest, let sid = d["sid"].text else { return } // at somebody else's nothing calls this person
     let s = sessions.first { $0.id == sid }
     let what = switch d["what"].text {
     case "permission": "wants permission"
@@ -310,6 +362,7 @@ public final class Computer: Identifiable {
   /// Puts a session on screen, or none.
   public func show(_ sid: String?) {
     guard sid != conversation?.id else { return }
+    endClearing(isLeft: true)
     if let old = conversation {
       old.close()
       if sessions.contains(where: { $0.id == old.id }) { kept.append(old) }
@@ -327,31 +380,50 @@ public final class Computer: Identifiable {
   package func forgetCopies() { kept = [] }
 
   /// This phone isn't paired with it any more.
-  func close() { (conversation, kept, outbox, again, drafts, album) = (nil, [], [], [], [:], Album()) }
+  func close() {
+    (conversation, kept, outbox, again, drafts, album) = (nil, [], [], [], [:], Album())
+    clearing?.ends.cancel()
+    (suggested, suggesting, orders, expected, clearing, letIn) = ([:], [:], [:], [:], nil, [])
+  }
+
+  /// Somebody has seen what it says about who was let in.
+  func sees(_ stamps: [String]) {
+    entry.seen = stamps
+    onChange()
+  }
 
   /// A session isn't shared any more. What this phone had written and the conversation never showed goes back into its message box, should it be
   /// shared again. `word`: the computer's, if this phone was there to hear it.
   private func closed(_ sid: String, _ word: JSON = .null) {
+    guard clearing?.sid != sid else { return } // it is known, and stays on the screen for a moment
     let copy = (conversation?.id == sid ? conversation : kept.first { $0.id == sid })?.copy, epoch = sessions.first { $0.id == sid }?.epoch
+    let isCleared = conversation?.id == sid && isCleared(sid, word["why"].text)
     sessions.removeAll { $0.id == sid }
-    if conversation?.id == sid {
+    suggested[sid] = nil
+    for one in suggesting.removeValue(forKey: sid) ?? [] where one.state != .open { giveBack(one.text, to: sid) }
+    if isCleared {
+      conversation!.synced = false
+      conversation!.waiting.forEach { $0.end("computer") }
+    } else if conversation?.id == sid {
       conversation?.close()
       conversation = nil
       // The name of this program is in small letters at the beginning of a sentence, too.
       let why = word["why"].text.map { $0.cut(200) }.map { "\($0.hasPrefix("slash-rc") ? $0 : $0.prefix(1).uppercased() + $0.dropFirst())." }
-      onToast(Toast(title: "Session closed", text: why ?? "This session isn't shared any more."))
+      onToast(Toast(title: isGuest ? "Not shared any more" : "Session closed", text: isGuest ? "\(entry.owner ?? "") doesn’t share this session with you now." : why ?? "This session isn't shared any more."))
       Task { await link.watch() }
     }
     let left = Message.left(word, in: sid, epoch, there: mine(copy), here: (again + outbox).filter { $0.session == sid })
     outbox.removeAll { $0.session == sid }
     again.removeAll { $0.session == sid }
     kept.removeAll { $0.id == sid }
-    bringBack(left, to: sid)
+    if isCleared { clears(sid, left) } else { bringBack(left, to: sid) }
   }
 
   /// Puts messages into the message box again, each of them once, and says whether the tool can have them. The computer names them both ways.
-  private func bringBack(_ left: [Message], to sid: String) {
-    let all = left.filter { m in partner()?.returned.contains(m.id) != true && returned.insert(m.id).inserted }
+  func bringBack(_ left: [Message], to sid: String) {
+    let theirs = left.filter { $0.author != nil && partner()?.returned.contains($0.id) != true && returned.insert($0.id).inserted }
+    for m in theirs { onToast(Toast(title: "What \(m.author!) suggested \(m.isUntaken ? "wasn't" : "may not have been") delivered", text: "“\(m.text.count > 120 ? "\(m.text.prefix(120))…" : m.text)”", isError: true)) }
+    let all = left.filter { m in m.author == nil && partner()?.returned.contains(m.id) != true && returned.insert(m.id).inserted }
     guard !all.isEmpty else { return }
     let words = all.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), many = all.count > 1, sure = all.allSatisfy(\.isUntaken)
     let isAll = giveBack(words, all.flatMap(\.pictures), to: sid)
@@ -368,7 +440,7 @@ public final class Computer: Identifiable {
     return left.count == pictures.count
   }
 
-  private func put(_ draft: Draft, in sid: String) {
+  func put(_ draft: Draft, in sid: String) {
     let all = draft.above(drafts[sid] ?? Draft())
     drafts[sid] = all.isEmpty ? nil : all
     onBack(sid)

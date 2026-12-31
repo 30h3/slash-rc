@@ -107,6 +107,8 @@ export class Hand {
     await this.tap(name, { part: true, wait: 10 });
     await this.sees("Unpair this phone", 5e3, "button");
   }
+  // The button at the top right: of the list, or of a session, whichever is there once the screen has settled.
+  async menu() { await sleep(900); await this.tap((await this.sees(/^(Settings|Session menu)$/, 10e3, "button")).name); }
   write(text, more) { return this.do("write", { text, part: true, kind: "line", ...more }); }
   // Opens the system's own screen for photos and taps some there. It shows the newest first, and its own buttons lie over the lower edge: what lies
   // further down is brought up before. which: a number counts from the first one that shows, a pattern is about the name.

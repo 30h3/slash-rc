@@ -20,6 +20,8 @@ public struct Message: Identifiable, Sendable, Equatable {
   var isCovered = false
   /// The request that has to be denied first, or "".
   var about = ""
+  /// Whose words these are, if somebody has sent on what a guest suggested: their user name.
+  public private(set) var author: String?
   let session: String
   var epoch: String?
   let at: String // when it was written, as ISO 8601
@@ -31,6 +33,7 @@ public struct Message: Identifiable, Sendable, Equatable {
   /// One without a state is from an older computer, at the end of a session: it still waited there.
   init(_ r: Record, session: String, epoch: String? = nil) {
     self.init(id: r.id, session: session, epoch: epoch, text: r.text, pictures: r.pictures, state: r.state.isEmpty ? .queued : State(rawValue: r.state) ?? .unknown, at: r.json["ts"].text ?? "")
+    author = r.author
   }
 
   /// The same message, of which nobody knows whether the tool has it.

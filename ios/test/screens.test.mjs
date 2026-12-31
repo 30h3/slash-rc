@@ -90,7 +90,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
   await step("the demo needs no computer, says what it is, and leaves nothing behind", async () => {
     const marked = async () => assert.ok((await h.screen()).some((e) => e.name === "Demo. Nothing here is real."), "it says that it is one");
     await h.tap("Try it without a computer", { wait: 30 });
-    await h.sees("Connected to Demo computer");
+    await h.sees(/^Put the new checkout online/);
     await marked();
     await h.tap("Put the new checkout online", { part: true });
     await ready("Allow once");
@@ -108,7 +108,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Add a computer, a phone or a chat app");
     await h.sees("All your computers on this phone");
     await h.tap("Try it without a computer");
-    await h.sees("Connected to Demo computer");
+    await h.sees(/^Put the new checkout online/);
     await h.tap("Leave the demo");
     await h.sees("All your computers on this phone");
     assert.deepEqual(await phones(), []);
@@ -233,17 +233,17 @@ test("the iPhone app's screens", { skip }, async (t) => {
   await step("a tap on a notice opens the session that it is about, in place of the one on the screen, also over the settings", async () => {
     const [other] = await session("other", "Landing page");
     for (const covered of [false, true]) {
-      if (covered) { await h.tap("Settings"); await h.sees("Stop sharing it at home", 5e3, "button"); }
+      if (covered) { await h.menu(); await h.sees("Stop sharing it at home", 5e3, "button"); }
       const a = other.ask("Bash", { command: "npm run publish" });
       await h.tap("Claude wants permission", { part: true, wait: 15 });
-      await h.sees(/^Landing page, Needs you/);
+      await h.sees(/^Landing page, Connected · Needs you/);
       await ready("Allow once");
       await h.tap("Allow once");
       assert.equal((await decided(a)).decision.behavior, "allow");
       await over();
       await h.tap("Back to sessions");
       await h.tap("Fix the retries", { part: true });
-      await h.sees(/^Fix the retries, Ready/);
+      await h.sees(/^Fix the retries, Connected · Ready/);
     }
   });
 
@@ -416,7 +416,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.sees(/^\d+s · Thinking…$/);
     await h.sees("Stop Claude", 5e3, "button");
     const all = await h.screen(), middle = (name) => { const e = all.find((x) => x.name === name); return e.at[1] + e.at[3] / 2; };
-    assert.ok(Math.abs(middle("Connected") - middle("Settings")) <= 1, "the connection stands in the middle, as the menu does");
+    assert.ok(Math.abs(middle("Fix the retries, Connected · Working") - middle("Session menu")) <= 1, "the name and the line below it stand in the middle, as the menu does");
     s.write(use(45, "m45", "t45", "Bash", { command: "npm test", description: "Test it again" }));
     await h.sees(/^\d+s · Working…$/);
     s.write(result(46, "t45", "All 12 pass"));
@@ -1124,10 +1124,10 @@ test("the iPhone app's screens", { skip }, async (t) => {
   });
 
   await step("whoever leaves home goes on where they are, through Cloud: only the word for the connection changes, also over an open picture", async () => {
-    const [report, got] = await session("report", "Walk the report", conversation(60)), WORD = /^(Connected|Connecting…|Reconnecting…)$/;
+    const [report, got] = await session("report", "Walk the report", conversation(60)), WORD = /^(Walk the report, )?(Connected|Connecting…|Reconnecting…)( · .*)?$/;
     report.write(...sent(9000, "s9", [file("cover.png", stripes(780, 1688, [40, 110, 70]))]), turn(9002));
     const shot = (name) => { if (process.env.PICTURES) h.shot(path.join(process.env.PICTURES, `other way, ${name}.png`)); };
-    // All that is on the screen, and where, but for that word.
+    // All that is on the screen, and where, but for the line with that word.
     const look = async () => (await h.screen()).filter((e) => (e.name || e.kind === "keyboard") && !WORD.test(e.name)).map((e) => [e.kind, e.name, e.value, e.on, ...e.at.map(Math.round)].join(" "));
     const comes = async () => { const calls = () => w.seen.filter((x) => x === "/api/stream").length, n = calls(); await w.mend(); await until(() => calls() > n, "the app to be home", 40e3); await sleep(500); };
     await h.tap("Back to sessions");
@@ -1137,7 +1137,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.sees(/^On\. This iPhone reaches workbench from anywhere/, 30e3, "text");
     await h.tap("Close");
     await h.tap("Walk the report", { part: true, wait: 10 });
-    await h.sees("Connected");
+    await h.sees(/^Connected/);
     for (let i = 0; i < 2; i++) { await h.do("swipe", { from: [0.5, 0.3], to: [0.5, 0.8] }); await sleep(900); }
     await h.write("Half a sentence", { name: "Message Claude" });
     await sleep(1200);
@@ -1146,7 +1146,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     shot("before");
     w.cut();
     await h.sees("Reconnecting…", 5e3);
-    await h.sees("Connected", 10e3);
+    await h.sees(/^Connected/, 10e3);
     await sleep(700);
     assert.deepEqual(await look(), before);
     shot("after");
@@ -1170,7 +1170,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await sleep(4000);
     await h.sees("Share or save");
     await h.do("swipe", { from: [0.5, 0.3], to: [0.5, 0.95] }); // pulled down
-    await h.sees("Connected", 10e3);
+    await h.sees(/^Connected/, 10e3);
     await h.sees("Picture, cover.png");
     await comes();
     await h.tap("Back to sessions");

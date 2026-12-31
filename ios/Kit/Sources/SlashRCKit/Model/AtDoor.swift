@@ -32,9 +32,11 @@ extension Phone {
 
   /// Shows a number (`door`), for whoever is signed in here. `isTapped`: they have asked for it just now. Otherwise there is none for ten minutes after others
   /// have come with too many.
-  public func waitAtDoor(isTapped: Bool = false) {
+  public func waitAtDoor(isTapped: Bool = false) { waitAtDoor(of: door?.guest, isTapped: isTapped) }
+
+  func waitAtDoor(of guest: DoorGuest?, isTapped: Bool) {
     guard let account, account.person != nil else { return }
-    let door = door ?? Door(account.outside("door"), name: name) { [weak self] code in try await self?.enter(code) }
+    let door = door ?? Door(account.outside("door"), name: name, guest: guest) { [weak self] code in try await self?.enter(code, guest?.of) }
     self.door = door
     door.stand(isTapped: isTapped)
   }
@@ -47,10 +49,11 @@ extension Phone {
   }
 
   /// A computer has made this code for this phone alone, after its number was typed, so there is none to show. Gives what the computer is called.
-  private func enter(_ code: String) async throws -> (name: String, isNew: Bool)? {
+  private func enter(_ code: String, _ owner: String?) async throws -> (name: String, isNew: Bool)? {
     guard let app = account?.app, let code = PairCode(code, of: app) else { throw LinkError(message: "That isn't a code of slash-rc's.", code: "code") }
+    if let owner { return try await visit(code, of: owner) }
     let old = whose(code)
-    if let old, old.live { return (old.name, false) }
+    if let old, old.live, !old.isGuest { return (old.name, false) }
     let new = try await join(code, instead: old, patience: .seconds(15)) { _, _ in }
     new.link.start()
     return (new.name, true)

@@ -63,18 +63,21 @@ package struct Entry: Sendable, Equatable {
   package var met: [String]? // the phones that are paired with it and that somebody has seen here, by their ids there
   package var from: String? // of a way through Cloud that was made by a tap at home: the name of that entry here. The two belong together
 
+  package var owner: String? // the user name of whoever has let this phone in as a guest. Nil: it is the person's own computer
+  package var seen: [String]? // of what it says about who was let in, what somebody has seen here, by kind, name and time
+
   package init(name: String, keys: Keys, since: Date? = nil, from: String? = nil) { (self.name, self.keys, self.since, self.from) = (name, keys, since, from) }
 
   package var json: JSON {
-    let since = since.map { JSON(Int($0.timeIntervalSince1970 * 1000)) } ?? .null, ring = ring?.json ?? .null, met = met.map { JSON.list($0.map { .text($0) }) } ?? .null
+    let since = since.map { JSON(Int($0.timeIntervalSince1970 * 1000)) } ?? .null, ring = ring?.json ?? .null, met = met.map { JSON.list($0.map { .text($0) }) } ?? .null, seen = seen.map { JSON.list($0.map { .text($0) }) } ?? .null
     return switch keys {
     case .home(let k):
       [
-        "v": 1, "way": "home", "name": .text(name), "since": since, "ring": ring, "met": met, "cloud": cloud?.json ?? .null, "base": .text(k.base.absoluteString), "id": .text(k.id), "key": .text(k.key.b64u),
+        "v": 1, "way": "home", "name": .text(name), "since": since, "ring": ring, "met": met, "seen": seen, "cloud": cloud?.json ?? .null, "base": .text(k.base.absoluteString), "id": .text(k.id), "key": .text(k.key.b64u),
       ]
     case .cloud(let k):
       [
-        "v": 1, "way": "cloud", "name": .text(name), "since": since, "ring": ring, "met": met, "from": JSON(from), "relay": .text(k.relay), "origin": .text(k.origin), "room": .text(k.room), "id": .text(k.id),
+        "v": 1, "way": "cloud", "name": .text(name), "since": since, "ring": ring, "met": met, "from": JSON(from), "owner": JSON(owner), "seen": seen, "relay": .text(k.relay), "origin": .text(k.origin), "room": .text(k.room), "id": .text(k.id),
         "key": .text(k.key.b64u), "route": .text(k.route.b64u), "peer": .text(k.peer.b64u), "psk": .text(k.psk.b64u),
       ]
     case .demo: .null
@@ -84,6 +87,7 @@ package struct Entry: Sendable, Equatable {
   package init?(_ d: JSON) {
     guard d["v"].int == 1, let id = d["id"].text, let key = Bytes(key: d["key"].text) else { return nil }
     (name, since, ring, met, cloud, from) = ((d["name"].text ?? "").brief, d["since"].time, Bell.Ring(d["ring"]), d["met"].isNull ? nil : d["met"].list.compactMap(\.text), Cloud(d["cloud"]), d["from"].text)
+    (owner, seen) = (d["owner"].text, d["seen"].isNull ? nil : d["seen"].list.compactMap(\.text))
     if d["way"].text == "home", let base = d["base"].text.flatMap(URL.init(string:)) {
       keys = .home(HomeKeys(base: base, id: id, key: key))
     } else if let relay = d["relay"].text, let origin = d["origin"].text, let room = d["room"].text, let route = Bytes(key: d["route"].text), let peer = Bytes(key: d["peer"].text), let psk = Bytes(key: d["psk"].text) {
