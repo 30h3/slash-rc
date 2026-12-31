@@ -428,14 +428,16 @@ test("guests have so many bytes a day, all of them together, and then the owner'
   put(c, s, { kind: "tool", id: "t", name: "shell", state: "done" });
   s.driver.outputs.set("t", { output: "x", input: {} });
   assert.ok(MOST_A_DAY <= 64 * 1024 * 1024, "of the 256 MiB that a relay lets through, and lib/core.mjs gives 150 to large files");
-  assert.equal(c.guests.spent(MOST_A_DAY * 0.75 - 1), true);
+  assert.equal(c.guests.spent(MOST_A_DAY * 0.625 - 1, BOB), true);
   assert.equal(Array.isArray((await items()).put), true);
-  assert.equal(c.guests.spent(1), true);
+  assert.equal(c.guests.spent(1, BOB), true);
   assert.deepEqual([await items(), await c.ask(bob, "GET /api/sessions/atlas/output", { id: "t" })], ["429 enough", "429 enough"], "from here on only what is new");
   assert.equal((await c.ask(ada, "GET /api/sessions/atlas/output", { id: "t" })).output, "x");
-  assert.equal(c.guests.spent(MOST_A_DAY * 0.25), false);
+  assert.equal(c.guests.spent(MOST_A_DAY * 0.125, BOB), false, "with two guests one gets three quarters at most");
+  assert.equal(c.guests.spent(MOST_A_DAY * 0.25 - 1, CY), true, "and what is left is the other one's");
+  assert.equal(c.guests.spent(1, CY), false, "all of them together never get more");
   t.mock.timers.enable({ apis: ["Date"], now: (Math.floor(Date.now() / 864e5) + 1) * 864e5 });
-  assert.equal(c.guests.spent(1), true, "a new day");
+  assert.equal(c.guests.spent(1, BOB), true, "a new day");
 });
 
 test("a guest's phone may ask less often than one's own", async (t) => {
@@ -477,20 +479,27 @@ test("what was refused because the disk is full doesn't come back later, and wha
 });
 
 test("each byte between here and a guest counts, whatever it is, and with the last of them the line closes. A phone of one's own isn't counted", (t) => {
-  const c = start(t), peer = (via) => {
+  const c = start(t), used = () => [BOB, CY].map((id) => c.guests.went.used.get(id) || 0), peer = (via, guest) => {
     const line = { sent: 0, over: false, closed: new Promise(() => {}), send(f) { this.sent += f.length; }, close() { this.over = true; } };
-    const p = new Peer({ line, dev: { id: "x", via }, core: c.core, still: () => true, onUp() {} });
+    const p = new Peer({ line, dev: { id: "x", via, guest }, core: c.core, still: () => true, onUp() {} });
     p.channel = { pack: () => [Buffer.alloc(1024 * 1024), Buffer.alloc(1024 * 1024)], take: () => null };
     return p;
   };
-  const bob = peer("guest"), cy = peer("guest"), own = peer("cloud"), mib = 1024 * 1024;
+  const bob = peer("guest", BOB), cy = peer("guest", CY), own = peer("cloud"), mib = 1024 * 1024;
   bob.say({ k: "ping" });
   cy.frame(Buffer.alloc(mib));
-  assert.equal(c.guests.gone, 3 * mib);
+  assert.deepEqual(used(), [2 * mib, mib]);
   for (let n = 0; n < 40; n++) { own.got = own.sent; own.say({ k: "ping" }); }
-  assert.equal(c.guests.gone, 3 * mib);
+  assert.deepEqual(used(), [2 * mib, mib]);
   for (let n = 0; n < 40 && !bob.line.over; n++) { bob.got = bob.sent; bob.say({ k: "ping" }); }
   assert.deepEqual([bob.line.over, own.line.over, bob.line.sent < MOST_A_DAY], [true, false, true]);
   cy.say({ k: "ping" });
-  assert.deepEqual([cy.line.over, cy.line.sent], [true, 0], "all guests together");
+  assert.deepEqual([cy.line.over, cy.line.sent], [false, 2 * mib], "what one has used up isn't the other one's");
+  // Of large files as well.
+  assert.deepEqual([c.guests.roomFor(40 * mib, BOB), c.guests.roomFor(1, BOB), c.guests.roomFor(0, CY)], [true, false, false], "a single one can be as large as all there is");
+  c.guests.large.used = new Map([[BOB, 30 * mib]]);
+  assert.deepEqual([c.guests.roomFor(1, BOB), c.guests.roomFor(1, CY)], [false, true]);
+  // One who was let in anew has a share of what is left, and no more.
+  c.guests.went.used = new Map([["d".repeat(22), 60 * mib]]);
+  assert.deepEqual([c.guests.went.left(CY, [BOB, CY]).left, c.guests.went.left(CY, [CY]).left], [4 * mib, 4 * mib]);
 });

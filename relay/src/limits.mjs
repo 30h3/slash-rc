@@ -16,6 +16,18 @@ export class Bucket {
     this.left -= n;
     return this.wait();
   }
+  // The same for whoever is turned away without it: it costs only what it gives. Whether there was enough.
+  pay(n) {
+    this.refill();
+    if (this.left < n) return false;
+    this.left -= n;
+    return true;
+  }
+  // Another size, with what is in it.
+  resize(rate, burst) {
+    this.refill();
+    Object.assign(this, { rate, burst, left: Math.min(this.left, burst) });
+  }
   wait() {
     this.refill();
     return this.left >= 0 ? 0 : (-this.left / this.rate) * 1000;

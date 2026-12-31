@@ -262,7 +262,10 @@ ever typed into the terminal for it. `orders` in a session's summary is `ok`, or
 itself has reported, without `/slash-rc` in any spelling, and of Claude Code's own only a few (`BUILT_IN` in `lib/orders.mjs`): most others open a dialog and wait for somebody at the computer. `warn`:
 it ends or empties something, so an app asks first. `note`: why there are no commands, if only the model can be switched.
 
-`POST /api/sessions/<sid>/order` is `{ id, epoch, do: "model" | "command", name }`. A command is run by its name alone, with nothing behind it. An `id` counts once. A command isn't taken while the session
+A name that comes from two places, as when a project has a `compact` of its own, isn't among them: only one of the two runs, and which one can't be told from here.
+
+`POST /api/sessions/<sid>/order` is `{ id, epoch, do: "model" | "command", name }`. A command is run by its name alone, with nothing behind it. An `id` counts once, as long as the session is shared:
+410 `gone` for one that nobody remembers more of. The mod compares the session right before, so nothing runs in another one that somebody has gone on to there. A command isn't taken while the session
 is busy, and an order that the session hasn't taken after 15 seconds is over. What became of it comes as the event `order`, `{ sid, order }`, to the phones that may manage, and with their `hello` for ten
 minutes: `state` is `waits`, `runs`, `done`, `failed`, `late` or `unknown`. `became` and `model` say what the model is now, and `ran` what the conversation shows of a command, if something stood behind
 its name: another plugin can change both, and then there is `other: true`.
@@ -272,7 +275,7 @@ old one. The old one's `gone` comes first, then the order is `done`, with `to`: 
 
 The mod asks for orders with a long request to the daemon's socket, with a [proof](../lib/proof.mjs), as long as the session is shared. In one that isn't, it looks once when the session starts, and is idle.
 
-The event `letin`, `{ kind, name, at }`, tells the phones that may manage who was let in, also by a line at the computer: `phone`, `own` (it manages from now on) or `guest`. `hello` has those of the last day.
+The event `letin`, `{ kind, name, at }`, tells the phones that may manage who was let in, also by a line at the computer: `phone`, `own` (it manages from now on) or `guest`. `hello` has those of the last day, also after a restart of slash-rc.
 
 ## People who watch
 
@@ -302,7 +305,8 @@ A share is over with `/slash-rc off`, when Cloud is turned off for the session, 
 
 **A suggestion goes in once.** The computer gives it the id of the message that it will be, and takes one message by that id, whoever taps how often. It is over after an hour, with the sharing, and when slash-rc starts anew.
 `as` says whose words it is sent as. `them`: the tool gets a line in front that names the guest, and the record has `author`, on every phone and also when it is read back from the transcript. `me`: like any message of the
-person's own. A text that begins with `/` always is `me`.
+person's own. In a Claude Code session a text that is only `/name` is an [order](#orders) instead, and that is `me`. One that wasn't carried out makes the suggestion open again. Any other text that begins with
+`/` is a message like the rest, so with `them` no tool takes it for a command.
 
 ## Reconnecting
 
