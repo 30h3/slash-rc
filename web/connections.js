@@ -5,7 +5,7 @@
 // that can't work.
 import { $, brief, confirmIt, connection, day, dayAndTime, el, fill, icon, listed, order, reason, remedy, set, shortPath, time, toast } from "./ui.js";
 import { seesWhat } from "./share.js";
-import { canDo } from "./words.js";
+import { canDo, knownOf } from "./words.js";
 
 // The chat apps that a session can be shared with, by what follows /slash-rc. A computer names only those that are set up there.
 export const CHATS = { slack: "Slack", teams: "Teams", gchat: "Google Chat", discord: "Discord", telegram: "Telegram" };
@@ -174,7 +174,7 @@ export class Connections {
     c.asking = null;
     if (!c.link.paired) return;
     if (c.round === round) { // else that was on a connection that has ended, and on the one that is open now it is asked for anew
-      if (known) Object.assign(c, { known, told: Date.now(), askedAt });
+      if (known) Object.assign(c, { known: knownOf(known), told: Date.now(), askedAt });
       c.failed = failed;
     }
     if (asking.again) this.ask(c);

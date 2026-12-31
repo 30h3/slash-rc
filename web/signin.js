@@ -11,7 +11,7 @@ import { wordsOf } from "./names.js";
 import { readCode, writeCode } from "./pair-code.js";
 import { People } from "./people.js";
 import { $, announce, brief, dayAndTime, el, icon, listed, reason, set, toast } from "./ui.js";
-import { atDoor, canDo } from "./words.js";
+import { atDoor, canDo, nameOf, userOf } from "./words.js";
 
 const WAYS = { github: "GitHub", apple: "Apple" };
 const SCANNED = "slash-rc.scanned"; // the code of a computer that is in no account, while somebody signs in to add it
@@ -628,7 +628,8 @@ export class SignIn {
   letIn(c, some, all = false) {
     const heard = Date.now(), before = c.letIns;
     if (all) c.letIns = [];
-    c.letIns.push(...some.filter((x) => x?.at && !c.letIns.some((y) => came(y) === came(x))).map((x) => before.find((y) => came(y) === came(x)) || { ...x, heard }));
+    const said = some.filter((x) => x?.at).map((x) => ({ ...x, name: x.kind === "guest" ? userOf(x.name, "somebody") : nameOf(x.name, 60) || "A phone" }));
+    c.letIns.push(...said.filter((x) => !c.letIns.some((y) => came(y) === came(x))).map((x) => before.find((y) => came(y) === came(x)) || { ...x, heard }));
     if (all && !Array.isArray(c.link.saved?.lets)) this.looked(c, c.letIns);
     this.tell();
   }

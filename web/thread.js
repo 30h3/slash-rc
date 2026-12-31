@@ -3,7 +3,7 @@
 import { beginning, layOut } from "./markdown.js";
 import { announce, el, icon, order, time } from "./ui.js";
 import { ideaSays } from "./share.js";
-import { atWork, decided, lasted, onTheWay, orderSays, outcome, steps, thought, went } from "./words.js";
+import { atWork, decided, lasted, nameOf, onTheWay, orderSays, outcome, steps, thought, went } from "./words.js";
 
 const WAITING = {
   sending: "Sending…",
@@ -205,7 +205,7 @@ export class Thread {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
       const { guest } = this, me = guest && rec.author === guest.me;
       n.classList.toggle("passed", !!rec.author);
-      const from = rec.author ? `${me ? "you" : rec.author}, sent on by ${guest?.owner || "you"}` : guest ? guest.owner : FROM[rec.via] || "typed at the computer";
+      const from = rec.author ? `${me ? "you" : nameOf(rec.author, 60)}, sent on by ${guest?.owner || "you"}` : guest ? guest.owner : FROM[rec.via] || "typed at the computer";
       n.replaceChildren(this.pics(n, rec), rec.text, el("span", { class: "meta" }, `${from}${rec.ts ? ` · ${time(rec.ts)}` : ""}`));
     } else if (rec.kind === "tool") this.call(n, rec);
     else if (rec.kind === "shown") {

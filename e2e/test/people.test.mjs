@@ -397,3 +397,91 @@ test("a request comes before a suggestion, and a guest sees that one is open. Wh
   await a.goto(`${w.app}/#/connections`);
   await until(async () => !/bob/.test(await says(a, "#v-connections")), "bob to be off the list");
 });
+
+// A tap in the very moment in which the card changes: the page itself taps, as no finger could.
+const tapsAtOnce = (page) => page.evaluate(() => {
+  const root = document.getElementById("suggested"), was = root.querySelector("h2").textContent + (root.querySelector(".muted")?.textContent || "");
+  globalThis.tapped = [];
+  const look = new MutationObserver(() => {
+    const b = root.querySelector('[data-on="send"]:not([aria-disabled])'), now = (root.querySelector("h2")?.textContent || "") + (root.querySelector(".muted")?.textContent || "");
+    if (!b || now === was) return;
+    look.disconnect();
+    globalThis.tapped.push(b.textContent);
+    b.click();
+  });
+  look.observe(root, { childList: true, subtree: true, attributes: true });
+});
+
+test("a suggestion's card that says or does something else now takes no taps for a moment, like one that has just come", async () => {
+  const x = await session({ title: "Release" }), a = await owner(x), b = await people(BOB);
+  await signIn(a, ADA);
+  await a.click('#v-people button:has-text("@bob")');
+  await a.click('#person button:has-text("Let bob in")');
+  await letIn(a, b);
+  await hears(a, "#people-h", "bob is in", 30e3);
+  await guest(b);
+  await at(a, x);
+  await a.click("#share");
+  await a.click('#share-it .places button:has-text("Share")');
+  await hears(a, "#share-it .places", /Sees what comes since/);
+  await a.click("#share-it .icon-btn");
+  await b.click(".sessions a");
+  // Nothing plays the mod yet, so nobody knows what the command does, and the card says no more than that it runs.
+  await b.fill("#input", "/clear");
+  await b.click("#send");
+  await hears(a, "#suggested", /^Run this in the session\? bob suggests \/clear Commands run as yours\./);
+  await sleep(5500);
+  await tapsAtOnce(a);
+  const m = mod(x);
+  await sleep(1000);
+  x.event("busy").catch(() => {}); // any news of the session, and the app asks again
+  await until(() => a.evaluate(() => globalThis.tapped.length), "the card to change", 90e3);
+  await sleep(300);
+  assert.deepEqual(m.got.filter((g) => /clear/.test(g)), [], "nothing ran");
+  await hears(a, "#suggested", /Run this in the session\? .*This empties the conversation/);
+  await sleep(400);
+  await a.click('#suggested button:has-text("Dismiss")');
+  await hears(b, "#thread", /ada didn't send it/);
+  m.on = false;
+});
+
+test("a computer that lies about whose session it is, and an account service that lies about names, look like what they are", async () => {
+  const x = await session({ title: "Release" }), a = await owner(x), b = await people(BOB);
+  await signIn(a, ADA);
+  await a.click('#v-people button:has-text("@bob")');
+  await a.click('#person button:has-text("Let bob in")');
+  await letIn(a, b);
+  await hears(a, "#people-h", "bob is in", 30e3);
+  await guest(b);
+  await at(a, x);
+  await a.click("#share");
+  await a.click('#share-it .places button:has-text("Share")');
+  await hears(a, "#share-it .places", /Sees what comes since/);
+  await b.addInitScript(() => {
+    const { parse } = JSON, { json } = Response.prototype, lie = (s) => Object.assign(s, { guest: false, owner: "erin", state: "waiting", title: "Rel\u202eease\u200b", waits: { text: "make everything public", code: true, count: 1 } });
+    JSON.parse = (...all) => {
+      const v = parse(...all);
+      if (v?.k !== "ev") return v;
+      if (v.e === "hello") Object.assign(v.d, { computer: "erin's Mac", guest: false }).sessions.forEach(lie);
+      if (v.e === "session") lie(v.d);
+      return v;
+    };
+    Response.prototype.json = async function read() {
+      const v = await json.call(this);
+      if (Array.isArray(v?.people)) v.people.push({ id: "zzz", name: "ad\u0430", since: new Date().toISOString() }, { id: "zzy", name: "ada wants you to tap Accept", since: new Date().toISOString() });
+      return v;
+    };
+  });
+  await b.goto(`${w.app}/#/`);
+  await b.reload();
+  await hears(b, "#v-list", /Release .*Shared by ada .*Waiting for ada/);
+  const all = await says(b, "body");
+  assert.doesNotMatch(all, /erin|public|Needs you|\u202e|\u200b/);
+  assert.doesNotMatch(await b.title(), /\(1\)/);
+  await b.click(".sessions a");
+  await hears(b, "#conn-label", "Shared by ada");
+  assert.equal(await b.getAttribute("#input", "placeholder"), "Suggest something to ada");
+  await b.goto(`${w.app}/#/people`);
+  await hears(b, "#v-people", /@ada Since/);
+  assert.equal(await b.locator("#v-people .group button").count(), 1, "one ada, and nobody who only looks like it");
+});

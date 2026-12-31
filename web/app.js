@@ -19,7 +19,7 @@ import { Thread } from "./thread.js";
 import { Ideas, OPEN as IDEA_OPEN, Share, Suggested, watchedBy, watching } from "./share.js";
 import { CLEARS_MS, Steer } from "./steer.js";
 import { $, announce, brief, confirmIt, dayAndTime, el, fill, inView, listed, reason, set, shortPath, toast } from "./ui.js";
-import { STATES, VERDICT } from "./words.js";
+import { STATES, VERDICT, nameOf, sessionOf } from "./words.js";
 
 const CLOUD = kind === "cloud";
 document.documentElement.dataset.link = kind;
@@ -40,7 +40,7 @@ const computers = paired(), several = () => computers.length > 1;
 
 // Between other words. Of somebody else's computer a guest knows only whose it is: its name is "@ada".
 const called = (c) => (c.guest ? `${ownerOf(c)}'s computer` : c.name || "your computer");
-const ownerOf = (c, s = null) => s?.owner || (c.link.saved || c.link.ended)?.guest || "whoever shares this";
+const ownerOf = (c) => c.owner || "whoever shares this";
 // Where it stands alone: with what tells it from another one of that name.
 const titled = (c) => `${c.name || "Your computer"}${c.since && computers.some((x) => x !== c && x.name.toLowerCase() === c.name.toLowerCase()) ? `, paired ${dayAndTime(c.since)}` : ""}`;
 // In the order of their headings.
@@ -134,12 +134,12 @@ document.addEventListener("click", (e) => {
 function onEvent(c, e, d) {
   if (e === "hello") {
     if (!CLOUD && c.version && d.version !== c.version) toast("slash-rc was updated on your computer", "Tap to load the new version.", { onTap: () => location.reload() });
-    Object.assign(c, { device: d.device, version: d.version, called: d.computer || "", pictures: d.pictures || null, loaded: true, round: c.round + 1 });
+    Object.assign(c, { device: d.device && { ...d.device, name: nameOf(d.device.name, 60) }, version: d.version, called: d.computer || "", pictures: d.pictures || null, loaded: true, round: c.round + 1 });
     c.link.note({ seen: Date.now(), since: d.device?.created, ...(d.computer && { computer: d.computer }) });
     c.sessions = new Map(d.sessions.map((s) => [s.sid, heard(c, s)]));
     steer.hello(c, d);
     (c.guest ? ideas : suggested).hello(c, d);
-    if (d.letin) signIn?.letIn(c, d.letin, true);
+    if (d.letin && !c.guest) signIn?.letIn(c, d.letin, true);
     renderList();
     for (const sid of new Set([c === app.at && app.sid, ...c.views.keys(), ...[...c.outbox.values()].map((m) => m.sid)])) if (sid && !c.sessions.has(sid)) closed(c, sid);
     if (again === c) route(); // the old pairing works after all
@@ -158,6 +158,7 @@ function onEvent(c, e, d) {
     closed(c, d.sid, d, epoch);
   } else if (e === "sync" && onScreen(c, d.sid)) sync(c, d);
   else if (e === "computer") renamed(c, d.computer);
+  else if (c.guest && ["order", "letin", "notice"].includes(e)) return; // somebody else's computer has nothing of that to say
   else if (e === "order") steer.heard(c, d);
   else if (e === "letin") signIn?.letIn(c, [d]);
   else if (e === "suggestions") {
@@ -187,7 +188,7 @@ function renamed(c, name) {
 // takes now longer and now shorter to get here, and the shortest was nearest to the truth.
 function heard(c, s) {
   const at = s.turn == null ? null : Date.now() - s.turn, had = c.sessions.get(s.sid)?.began;
-  return { ...s, began: at !== null && had && Math.abs(at - had) < 2000 ? Math.min(at, had) : at };
+  return { ...sessionOf(s, c.owner), began: at !== null && had && Math.abs(at - had) < 2000 ? Math.min(at, had) : at };
 }
 
 // This phone's own messages that the computer still has beside the conversation.
@@ -730,7 +731,7 @@ function refresh() {
   $("conn").hidden = one ? !app.at && (several() || ["v-connections", "v-switch", "v-pair", "v-signin", "v-add", "v-people"].some((id) => $(id)?.hidden === false)) : !!signIn;
   if ($("conn").dataset.state !== state) $("conn").dataset.state = state;
   const s = app.sid ? app.at.sessions.get(app.sid) : null, guest = !!app.at?.guest;
-  set($("conn-label"), guest && state === "live" && s ? `Shared by ${ownerOf(app.at, s)}` : label);
+  set($("conn-label"), guest && state === "live" && s ? `Shared by ${ownerOf(app.at)}` : label);
   set($("conn-to"), one?.link.live && one.name ? ` to ${one.name}` : "");
   $("banner").hidden = !bad;
   if (bad) {
@@ -743,8 +744,8 @@ function refresh() {
   if (!app.sid || !app.view || $("v-session").hidden) return;
   const tool = toolOf(s), ready = c.link.live && app.synced;
   if (s) {
-    thread.names(tool, guest ? { owner: ownerOf(c, s), me: c.device?.name } : null);
-    const st = stateOf(s), there = watchedBy(watching(s)), now = !c.link.live ? "" : guest ? GUEST[st]?.replace("%", ownerOf(c, s)) || st : there && !["waiting", "computer", "mayAsk", "offline"].includes(st) ? there : STATES[st] || st, more = (now ? [tool.app, innerWidth >= 600 && shortPath(s.cwd, 40)] : []).filter(Boolean).map((x) => ` · ${x}`);
+    thread.names(tool, guest ? { owner: ownerOf(c), me: c.device?.name } : null);
+    const st = stateOf(s), there = watchedBy(watching(s)), now = !c.link.live ? "" : guest ? GUEST[st]?.replace("%", ownerOf(c)) || st : there && !["waiting", "computer", "mayAsk", "offline"].includes(st) ? there : STATES[st] || st, more = (now ? [tool.app, innerWidth >= 600 && shortPath(s.cwd, 40)] : []).filter(Boolean).map((x) => ` · ${x}`);
     $("name").textContent = s.title;
     if ($("subtitle").textContent !== (now && ` · ${now}`) + more.join("")) $("subtitle").replaceChildren(now && el("span", { class: "sep", "aria-hidden": "true" }, " · "), el("span", { class: "now", data: { state: guest || !now ? "" : st } }, now), el("span", { class: "more" }, more.map((x) => el("span", {}, x))));
   }
@@ -815,7 +816,7 @@ function box(typed = false) {
 
 // The same on the phone of somebody who watches: what they write is a suggestion.
 function boxOfGuest(c, s) {
-  const text = input.value.trim(), owner = ownerOf(c, s), wrong = text ? ideas.wrong(c, s.sid, text) : "", off = !s.suggest, send = $("send"), note = $("note"), hint = `Suggest something to ${owner}`;
+  const text = input.value.trim(), owner = ownerOf(c), wrong = text ? ideas.wrong(c, s.sid, text) : "", off = !s.suggest, send = $("send"), note = $("note"), hint = `Suggest something to ${owner}`;
   input.disabled = off;
   $("picture").hidden = $("along").hidden = true;
   send.dataset.does = "send";
@@ -1211,9 +1212,9 @@ function settings(c, s = null, title = "Settings") {
   $("session-actions").hidden = !s || guest;
   $("place-h").hidden = !CLOUD;
   $("goes-on").textContent = `${who} keeps working on the computer.`;
-  facts($("facts"), !c ? [["Paired as", !computers.length && "Not paired"], ["App release", release]] : [["Shared by", guest && ownerOf(c, s)], ["You see it", guest && s && (s.all ? "From the beginning" : `Since ${dayAndTime(s.since).replace(/^(at|on) /, "")}`)], ["Paired as", c.device?.name || "—"], ["Paired on", day(c.since)], ["Computer", !guest && title !== titled(c) && (c.name || location.host)], ["Connection", CLOUD ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", c.version || "—"], ["App release", release], ["Session", s && !guest && (s.cwd || s.title)], ["Runs in", s && runs]]);
+  facts($("facts"), !c ? [["Paired as", !computers.length && "Not paired"], ["App release", release]] : [["Shared by", guest && ownerOf(c)], ["You see it", guest && s && (s.all ? "From the beginning" : `Since ${dayAndTime(s.since).replace(/^(at|on) /, "")}`)], ["Paired as", c.device?.name || "—"], ["Paired on", day(c.since)], ["Computer", !guest && title !== titled(c) && (c.name || location.host)], ["Connection", CLOUD ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", c.version || "—"], ["App release", release], ["Session", s && !guest && (s.cwd || s.title)], ["Runs in", s && runs]]);
   $("phone-actions").hidden = !c;
-  $("unpair").textContent = guest ? `Stop watching what ${ownerOf(c, s)} shares` : "Unpair this phone";
+  $("unpair").textContent = guest ? `Stop watching what ${ownerOf(c)} shares` : "Unpair this phone";
   $("rename-computer").hidden = !!s || !c?.steers || !c.link.live;
   if ($("settings").open) $("settings-h").focus(); // from the list of all computers, which is gone now
   else $("settings").showModal();

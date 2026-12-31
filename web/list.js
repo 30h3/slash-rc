@@ -31,7 +31,7 @@ export class SessionList {
 
   // All of them, or those of some computers: { c, s, needs }. First what needs somebody, and there what has waited longest. The rest follows, the latest first.
   all(computers = this.app.computers()) {
-    const lines = computers.flatMap((c) => [...c.sessions.values()].map((s) => ({ c, s, needs: s.state === "waiting" && !s.guest && !this.gone(c) })));
+    const lines = computers.flatMap((c) => [...c.sessions.values()].map((s) => ({ c, s, needs: s.state === "waiting" && !c.guest && !this.gone(c) })));
     return lines.sort((a, b) => b.needs - a.needs || (a.needs && (a.s.waits?.since || 0) - (b.s.waits?.since || 0)) || (b.s.lastActivity || 0) - (a.s.lastActivity || 0));
   }
 
@@ -42,7 +42,7 @@ export class SessionList {
     const none = !several && !!one?.loaded && !all.length;
     $("list-empty").hidden = !none || one.guest;
     $("list-guest").hidden = !none || !one.guest;
-    if (one?.guest) $("list-guest-says").textContent = `When ${one.link.saved?.guest || "somebody"} shares a session, it shows up here.`;
+    if (one?.guest) $("list-guest-says").textContent = `When ${one.owner || "somebody"} shares a session, it shows up here.`;
     $("list-loading").hidden = several || !!one?.loaded;
     order($("sessions"), all.filter((x) => !several || x.needs).map((x) => this.row(x, several)));
     order($("by-computer"), several ? computers.map((c) => this.group(c, all.filter((x) => x.c === c && !x.needs))) : []);
@@ -51,16 +51,16 @@ export class SessionList {
 
   // A session's row stays the same one: a tap on it, or the focus, mustn't get lost when something changes. named: it says which computer it is on.
   row({ c, s }, named = false) {
-    const key = this.app.address(c, s.sid), gone = this.gone(c), st = gone ? "gone" : stateOf(s), { title } = s, waits = s.guest ? null : s.waits, where = s.guest ? "" : shortPath(s.cwd, 30), [idea] = s.guest ? [] : c.suggestions.get(s.sid) || [];
-    const from = s.guest ? `Shared by ${s.owner || "somebody"}` : `${named ? `${this.app.titled(c)} · ` : ""}${toolOf(s).app}`, says = JSON.stringify([st, title, from, where, waits, idea?.id]);
+    const key = this.app.address(c, s.sid), gone = this.gone(c), st = gone ? "gone" : stateOf(s), { title } = s, waits = c.guest ? null : s.waits, where = c.guest ? "" : shortPath(s.cwd, 30), [idea] = c.guest ? [] : c.suggestions.get(s.sid) || [];
+    const from = c.guest ? `Shared by ${c.owner || "somebody"}` : `${named ? `${this.app.titled(c)} · ` : ""}${toolOf(s).app}`, says = JSON.stringify([st, title, from, where, waits, idea?.id]);
     if (!this.rows.has(key)) this.rows.set(key, { li: el("li", {}, el("a", { href: key })) });
     const r = this.rows.get(key), a = r.li.firstChild;
     if (r.says === says) return r.li;
     r.says = says;
-    a.dataset.state = s.guest && ["waiting", "computer"].includes(st) ? "elsewhere" : st;
+    a.dataset.state = c.guest && ["waiting", "computer"].includes(st) ? "elsewhere" : st;
     const path = (...what) => el("span", { class: "path", title: s.cwd || "" }, ...what), folder = el("span", {}, where);
-    a.replaceChildren(...[el("span", { class: "one" }, el("span", { class: "name" }, title), named ? [path(from), " ", path(folder)] : s.guest ? path(from) : path(`${from} · `, folder)),
-      el("span", { class: "state", data: { state: a.dataset.state } }, el("span", { class: `dot ${DOT[a.dataset.state] || "ring"}`, "aria-hidden": "true" }), gone ? "Not connected" : s.guest ? (AT_GUEST[st] || st).replace("%", s.owner || "them") : STATES[st] || st),
+    a.replaceChildren(...[el("span", { class: "one" }, el("span", { class: "name" }, title), named ? [path(from), " ", path(folder)] : c.guest ? path(from) : path(`${from} · `, folder)),
+      el("span", { class: "state", data: { state: a.dataset.state } }, el("span", { class: `dot ${DOT[a.dataset.state] || "ring"}`, "aria-hidden": "true" }), gone ? "Not connected" : c.guest ? (AT_GUEST[st] || st).replace("%", c.owner || "them") : STATES[st] || st),
       idea && el("span", { class: "path idea-in" }, `${idea.user} suggested something`),
       !gone && waits && inShort(waits, 60), !gone && waits?.count > 1 && el("span", { class: "path" }, `and ${waits.count - 1} more`)].filter(Boolean));
     return r.li;

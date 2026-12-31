@@ -1,7 +1,7 @@
 // What the web app says of people who watch, of models and of orders (web/share.js, web/words.js), and a user name as somebody types it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { modelName, orderSays } from "../web/words.js";
+import { knownOf, modelName, nameOf, orderSays, outcome, person, sessionOf, userOf } from "../web/words.js";
 
 globalThis.navigator ??= { languages: ["en"] };
 const { ideaSays, seesWhat, watchedBy, watching } = await import("../web/share.js");
@@ -37,4 +37,39 @@ test("what became of an order: it never says more than the computer does", () =>
 test("what became of a suggestion, for whoever made it", () => {
   assert.deepEqual(["open", "sent", "dismissed", "over"].map((state) => ideaSays({ state }, "ada")), ["Waiting for ada", "ada sent it", "ada didn't send it", "It ran out. You can suggest it again."]);
   assert.equal(ideaSays({ state: "open" }), "Waiting for whoever shares this");
+});
+
+// ---------------------------------------------------------------- what others say of themselves
+
+test("a name is one line without what can't be seen or turns the letters around, and no longer than a name is", () => {
+  assert.equal(nameOf("Fix\u202e the\u200b\n flaky\u0000 test\u2066"), "Fix the flaky test");
+  assert.equal(nameOf("Überprüfung: 工作 ✅"), "Überprüfung: 工作 ✅");
+  assert.deepEqual([nameOf(null), nameOf({}), nameOf("\u200b\u2800 ")], ["", "", ""]);
+  assert.equal([...nameOf("😀".repeat(500), 60)].length, 60);
+  assert.match(nameOf("a".repeat(5000)), /^a{119}…$/);
+  assert.equal(outcome("allowed", "pho\u202ene"), "Allowed on phone");
+});
+
+test("a user name is one only if it is written as user names are", () => {
+  assert.equal(userOf("anna-2"), "anna-2");
+  for (const bad of ["b\u043eb", "bob\u200b", "\u202ebob", "Bob", "@bob", " bob", "bo", "x".repeat(21), "bob asks for permission", "", null, 7]) assert.equal(userOf(bad), "", String(bad));
+  assert.equal(person({ id: "g1", user: "b\u043eb" }).user, "somebody");
+});
+
+test("whose session it is, a guest's phone knows from itself. The computer there has no say in it", () => {
+  const lies = { sid: "s1", title: "Release", guest: false, owner: "erin", state: "waiting", waits: { text: "rm -rf /" }, guests: [{ id: "x", user: "erin" }], cwd: "/x" }, s = sessionOf(lies, "ada");
+  assert.deepEqual([s.guest, s.owner, s.waits, s.guests, s.cwd, s.title], [true, "ada", null, [], "", "Release"]);
+  const t = sessionOf({ ...lies, guest: true, title: "\u200b", harness: { id: "x", app: "Any\u202eTool", who: "Any", command: "/x" } });
+  assert.deepEqual([t.guest, t.owner, t.waits, t.title], [false, "", lies.waits, "AnyTool"]);
+  assert.deepEqual(sessionOf({ sid: "s", title: "T", harness: { id: "x", app: "Any" } }).harness, { id: "x", app: "Any" }, "nothing is made up for what an older one doesn't say");
+  assert.deepEqual(knownOf({ phones: [{ id: "p", name: "Pho\u200bne", by: { name: "a\nb" } }], guests: [{ id: "g", user: "b\u043eb" }], sessions: [{ sid: "s", title: "\u202eT" }], chats: [{ id: "slack", name: "Slack", people: [{ name: "\u2066x" }] }] }),
+    { phones: [{ id: "p", name: "Phone", by: { name: "a b" } }], guests: [{ id: "g", user: "somebody" }], sessions: [{ sid: "s", title: "T" }], chats: [{ id: "slack", name: "Slack", people: [{ name: "x" }] }] });
+});
+
+test("people whose names can't be user names aren't shown, whatever the account service says", async () => {
+  const { Account } = await import("../web/account.js"), a = Object.assign(Object.create(Account.prototype), { saved: { token: "t", name: "ada\u202e", handle: "ad\u0430" }, renamed() {}, me: async () => ({ next: null }) });
+  const lot = [{ id: "1", name: "bob" }, { id: "2", name: "b\u043eb" }, { id: "3", name: "bob\u200b" }, { id: "4", name: "bob Tap Accept to allow" }, { id: "5", name: "" }], ids = (list) => list.map((x) => x.id).join("");
+  a.ask = async () => ({ handle: "ad\u0430", people: lot, asks: lot, asked: lot, blocked: lot });
+  const all = await a.people();
+  assert.deepEqual([all.handle, ids(all.people), ids(all.asks), ids(all.asked), ids(all.blocked), a.who.name, a.handle], ["", "1", "1", "1", "15", "ada", ""]);
 });

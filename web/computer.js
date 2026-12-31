@@ -6,6 +6,7 @@
 // place: where this browser keeps all of it. The first computer has "", as when there was no other, and each further one is named after its room (link-cloud.js).
 import { createLink, kind } from "./link.js";
 import { Album } from "./pictures.js";
+import { nameOf } from "./words.js";
 
 // What this browser keeps: for good, and for as long as this tab is there. Null if it doesn't.
 const kept = (which) => { try { globalThis[which].getItem("x"); return globalThis[which]; } catch { return null; } };
@@ -77,12 +78,17 @@ export class Computer {
   }
 
   get name() {
-    return this.called || this.link.computer || "";
+    return this.guest ? `@${this.owner}` : nameOf(this.called, 60) || nameOf(this.link.computer, 60);
   }
 
   // Whether it is somebody else's, who shares sessions with this phone. That is known before it has said anything: the pairing has it.
   get guest() {
-    return !!(this.link.saved || this.link.ended)?.guest;
+    return !!this.owner;
+  }
+
+  // Who shares them: the user name for which this phone waited at the door when it was let in, and never what that computer says now.
+  get owner() {
+    return (this.link.saved || this.link.ended)?.guest || "";
   }
 
   // Since when they are paired.

@@ -7,6 +7,7 @@ import { Link, LinkError } from "./link-base.js";
 import { keyPair } from "./noise.js";
 import { codeKeys, commitment, digits, isNonce, newNonce, ownsRoom, readCode } from "./pair-code.js";
 import { Line, routeKey } from "./relay.js";
+import { nameOf } from "./words.js";
 
 export { LinkError, readCode, RELEASE as release };
 export { SignIn } from "./signin.js"; // null in an app that was built without an account service (tools/build-app.mjs)
@@ -172,7 +173,7 @@ class CloudLink extends Link {
       say({ k: "nonce", n: toB64u(mine) });
       const reveal = await next();
       if (!isNonce(reveal.n) || commitment(fromB64u(reveal.n)) !== commit.c) throw new LinkError("Something between this phone and your computer changed what they said to each other, so this code can't be used. Get a new one, and tell whoever runs the relay.", { code: "tampered" });
-      const computer = String(about?.name || "your computer").slice(0, 60);
+      const computer = nameOf(about?.name, 60) || "your computer";
       onNumber(digits(channel.hash, mine, fromB64u(reveal.n)), computer);
       const done = await next(); // once the person has typed it
       if (done.k !== "paired" || typeof done.device?.id !== "string" || !isNonce(done.psk)) throw new LinkError("The computer's answer didn't check out. Get a new code there.", { code: "answer" });

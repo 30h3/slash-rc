@@ -5,8 +5,9 @@
 import { exact } from "./ask.js";
 import { randomId } from "./encode.js";
 import { announce, brief, day, el, fill, icon, listed, reason, set, sheet, time, toast } from "./ui.js";
+import { person } from "./words.js";
 
-const ARM_MS = 500; // a card that has just appeared takes no taps that were meant for what was there before
+const ARM_MS = 500; // a card that has just appeared, or says or does something else now, takes no taps that were meant for what was there before
 const LONGEST = 2000; // characters of a suggestion
 export const OPEN = new Set(["sending", "open"]);
 
@@ -163,13 +164,13 @@ export class Suggested {
 
   hello(c, d) {
     c.shares = Array.isArray(d.suggestions);
-    c.suggestions = new Map((d.suggestions || []).map((x) => [x.sid, x.list]));
+    c.suggestions = new Map((d.suggestions || []).map((x) => [x.sid, x.list.map(person)]));
     for (const x of d.suggestions || []) for (const y of x.list) this.had.add(y.id);
   }
 
   // The whole list of one session. Gives the one that is new, if any is.
-  heard(c, { sid, list }) {
-    const { had } = this; // one whose command wasn't carried out is open again, and not new
+  heard(c, { sid, list: said }) {
+    const { had } = this, list = said.map(person); // one whose command wasn't carried out is open again, and not new
     list.length ? c.suggestions.set(sid, list) : c.suggestions.delete(sid);
     const next = list.findLast((x) => !had.has(x.id)) || null;
     for (const x of list) had.add(x.id);
@@ -180,9 +181,10 @@ export class Suggested {
   draw(first = false) {
     const at = this.app.at(), list = at?.s ? at.c.suggestions.get(at.sid) || [] : [], [x] = list, key = x ? JSON.stringify([x.id, first, list.length, this.as.get(x.id), this.busy, at.c.link.live, this.app.command(at, x.text)]) : "";
     if (this.now === key) return;
+    const order = x && this.app.command(at, x.text), is = x && JSON.stringify([x.id, first, x.user, x.marked || x.text, order && [order.name, order.warn, order.asking]]), anew = is !== this.is;
     const other = x?.id !== this.id || first !== this.first, inside = this.root.contains(document.activeElement), on = inside && document.activeElement.dataset.on;
-    Object.assign(this, { now: key, id: x?.id, first });
-    if (other) this.since = performance.now();
+    Object.assign(this, { now: key, is, id: x?.id, first });
+    if (anew) this.since = performance.now();
     this.root.hidden = !x;
     this.root.replaceChildren(...(!x ? [] : first ? [el("p", { class: "note" }, `${x.user} suggested something${list.length > 1 ? `, and ${list.length - 1} more wait` : ""}. It comes after this request.`)] : [this.card(at, x, list.length)]));
     if (other && x && !first) announce(`${x.user} suggests: ${x.text.slice(0, 200)}`);
@@ -251,7 +253,7 @@ export class Ideas {
     const mine = (c.ideas.get(sid) || []).filter((x) => x.state === "sending" && !list.some((y) => y.id === x.id));
     for (const x of list) {
       const had = c.ideas.get(sid)?.find((y) => y.id === x.id);
-      if (had && OPEN.has(had.state) && !OPEN.has(x.state)) announce(ideaSays(x, c.sessions.get(sid)?.owner));
+      if (had && OPEN.has(had.state) && !OPEN.has(x.state)) announce(ideaSays(x, c.owner));
     }
     c.ideas.set(sid, [...list, ...mine]);
   }
