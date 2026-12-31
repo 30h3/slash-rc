@@ -79,9 +79,9 @@ private struct Choices: View {
     if conversation.computer.takesNames {
       VStack(alignment: .leading, spacing: 0) {
         Rule()
-        Button { show(.rename) } label: { Listed(name: "Rename session", says: conversation.session?.title) { Chevron() } }.buttonStyle(RowButton())
+        Button { show(.rename) } label: { Listed(name: "Rename session", says: conversation.session?.title, isMark: true) { Chevron() } }.buttonStyle(RowButton())
         if conversation.session?.orders == .ok {
-          Button { show(.model) } label: { Listed(name: "Model", says: last?.words ?? (model.isEmpty ? isAsking ? "Asking…" : nil : SessionMenu.title(model))) { Chevron() } }.buttonStyle(RowButton())
+          Button { show(.model) } label: { Listed(name: "Model", says: last?.words ?? (model.isEmpty ? isAsking ? "Asking…" : nil : SessionMenu.title(model)), isMark: true) { Chevron() } }.buttonStyle(RowButton())
         } else if let why = conversation.noOrders { Say(verbatim: why).padding(.top, 10) }
       }
       .task {

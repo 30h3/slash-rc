@@ -1,16 +1,17 @@
 import SlashRCKit
 import SwiftUI
 
-/// A line about somebody or something, with what can be done about it at its end, or below it if the letters are large.
+/// A line about somebody or something, with what can be done about it at its end, or below it if the letters are large. A mark, such as an arrow, stays beside it.
 struct Listed<End: View>: View {
   let name: String
   var says: String?
   var isBold = false
+  var isMark = false
   @ViewBuilder let end: End
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+    let layout = type.isAccessibilitySize && !isMark ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
     layout {
       VStack(alignment: .leading, spacing: 1) {
         Text(verbatim: name).style(Theme.body, bold: isBold).foregroundStyle(Theme.ink)
@@ -25,6 +26,17 @@ struct Listed<End: View>: View {
     .padding(.vertical, 10)
     .frame(minHeight: 60)
     .overlay(alignment: .bottom) { Rule() }
+  }
+}
+
+/// Two buttons side by side, or one below the other if the letters are large.
+struct Both<Buttons: View>: View {
+  @ViewBuilder let buttons: Buttons
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+    layout { buttons }.fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -165,11 +177,10 @@ struct RenameSheet: View {
         TextField("Name", text: $name).focused($isTyping).field(isFocused: isTyping).submitLabel(.done).onSubmit { save(name) }.accessibilityLabel("Name")
         Say(verbatim: says.replacingOccurrences(of: "Claude Code", with: tool))
         if let problem = name.count > 60 ? "A name can have up to 60 characters." : problem { Problem(problem) }
-        HStack(spacing: 8) {
+        Both {
           Button("Cancel") { show(nil) }.buttonStyle(.panel(isWide: true))
           Button(isBusy ? "Saving…" : "Save") { save(name) }.buttonStyle(.panel(.main, isWide: true)).disabled(isBusy || trimmed.isEmpty || name.count > 60)
         }
-        .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 4)
         if hasOwn { LinkButton("Use its own name again") { save("") }.disabled(isBusy) }
       }
@@ -206,7 +217,7 @@ struct ModelSheet: View {
             ForEach(menu.models, id: \.self) { name in
               let isUsed = menu.isUsed(name)
               Button { use(name) } label: {
-                Listed(name: SessionMenu.title(name), says: says(name, menu, isUsed, last)) { if isUsed { Sign("checkmark").fontWeight(.semibold) } }
+                Listed(name: SessionMenu.title(name), says: says(name, menu, isUsed, last), isMark: true) { if isUsed { Sign("checkmark").fontWeight(.semibold) } }
               }
               .buttonStyle(RowButton())
               .disabled(isBusy || last?.isUnderway == true || isUsed)

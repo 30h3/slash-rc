@@ -125,7 +125,7 @@ struct GuestLines: View {
   var body: some View {
     if !connections.guests.isEmpty {
       ForEach(connections.guests) { guest in
-        Button { show(.guest(computer.id, guest.id)) } label: { Listed(name: guest.handle, says: guest.words(phone.shown(on: computer).map(\.session))) { Chevron() }.padding(.horizontal, Theme.side) }.buttonStyle(RowButton())
+        Button { show(.guest(computer.id, guest.id)) } label: { Listed(name: guest.handle, says: guest.words(phone.shown(on: computer).map(\.session)), isMark: true) { Chevron() }.padding(.horizontal, Theme.side) }.buttonStyle(RowButton())
       }
     }
   }

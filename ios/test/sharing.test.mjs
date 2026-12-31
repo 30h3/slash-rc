@@ -3,6 +3,7 @@
 // signin.test.mjs needs, and forgets the same:   SLASH_RC_SIMULATOR=<its id> node --test ios/test/sharing.test.mjs     PICTURES, LETTERS, STEP: as there.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
+import path from "node:path";
 import test from "node:test";
 import { Daemon, sleep, until } from "../../test/support/daemon.mjs";
 import { GITHUB, computer, signsIn } from "./accounts.mjs";
@@ -10,7 +11,7 @@ import { BOB, Neighbours, now } from "./neighbours.mjs";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
 import { readCode } from "../../web/pair-code.js";
-import { scene, skip as noPhone } from "./scene.mjs";
+import { pictures, scene, skip as noPhone } from "./scene.mjs";
 import { Tool } from "../../test/support/tool.mjs";
 import { say, user } from "../../test/support/transcripts.mjs";
 
@@ -130,7 +131,17 @@ test("sharing on the iPhone", { skip }, async (t) => {
     tool.share.settled("p1", "allowed-computer");
     await h.gone(/Running or asking there/);
     await h.tap("Back to sessions");
-    tool.share.close?.();
+    // A notice while a sheet is open leaves its title and its close button free.
+    await h.tap("Fix the retries", { part: true });
+    await h.tap(MENU);
+    const shut = await h.sees("Close", 5e3, "button");
+    tool.ask({ id: "p2", ask: "permission", tool: "bash", input: { command: "rm old.jpg" } });
+    const said = await h.sees(/Example wants permission/, 8e3);
+    if (pictures) h.shot(path.join(pictures, "42-notice-light.png"));
+    assert.ok(said.at[1] >= shut.at[1] + shut.at[3], "below the header");
+    tool.share.settled("p2", "computer");
+    await close();
+    await h.tap("Back to sessions");
   });
 
   await step("first, ada: the computer goes into the account, and a user name is picked", async () => {

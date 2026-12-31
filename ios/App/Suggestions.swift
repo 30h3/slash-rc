@@ -94,11 +94,10 @@ struct SuggestionCard: View {
   }
 
   private func buttons(_ runs: Bool) -> some View {
-    HStack(spacing: 8) {
+    Both {
       Button("Dismiss") { act { await conversation.dismiss(one) } }.buttonStyle(.panel(isWide: true))
       Button(runs ? "Run" : "Send") { act { await conversation.accept(one, from: from, knows: warning != nil) } }.buttonStyle(.panel(.main, isWide: true)).disabled(isAsking)
     }
-    .fixedSize(horizontal: false, vertical: true)
     .disabled(!conversation.ready || conversation.isDeciding(one))
   }
 
