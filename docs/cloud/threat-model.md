@@ -316,6 +316,10 @@ A phone of your own can switch the model of a Claude Code session and run its co
   programs, as when you type it. So this is worth as much as sending Claude a message, or more.
 - **`/slash-rc` is on no list.** The core leaves it out, the mod in Claude Code refuses it, and Claude Code says itself who runs a command. So no phone shares a session or lets somebody in by this.
 - **It happens once, and soon, or not at all.** A command isn't kept until Claude has finished, or until somebody has closed a dialog at the computer.
+- **One moment stays open.** The mod sees that Claude is idle, and runs the command right after that. If a turn begins in between, or a dialog opens, Claude Code keeps the command and
+  runs it when that is over, which can be later than 15 seconds. The phone sees that the order still runs.
+- **`/clear` from your phone carries the sharing over**, to the one session that it begins, for your own phones and chats. That takes the order itself, the mod that got it, a hook in the same process and
+  15 seconds, and it counts once. Guests aren't in the new session. A `/clear` that is typed, or that anything else runs, ends the sharing, and so does one that a restart of slash-rc falls into.
 - **Another plugin in Claude Code can change it on its way**: put something behind a command, choose another model, or answer in the command's place. The phone shows the model that was really set, and
   what the conversation says was run. Of a command that another plugin answered itself Claude Code reports nothing, so there the phone only hears that it is done.
 - **A plugin can also change what stands after `/slash-rc` in a line that you typed**, and so let somebody in with it. That is no more than it could do anyway: it runs programs as you do. Claude itself can

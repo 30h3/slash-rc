@@ -126,3 +126,20 @@ test("the mod stops asking when the session isn't shared any more, and comes bac
   await typed();
   await until(() => c.asked.length >= 4);
 });
+
+test("when a phone's /clear has begun a new session, the mod says which, and asks on there once that is shared", async () => {
+  const c = claude({ files: [ON], answers: [order({ name: "clear" }), { exit: true }], names: ["clear"] }), hooks = await fresh();
+  c.$.command.run = async () => { c.sid = "sid-2"; c.files.clear(); return {}; };
+  c.$.session.id = async () => c.sid || "sid-1";
+  const { fetch } = c.$.http;
+  c.$.http.fetch = async (url, init) => {
+    if (!url.endsWith("/session/cleared")) return fetch(url, init);
+    c.moved = JSON.parse(init.body);
+    c.files.add(ON.replace("sid-1", "sid-2"));
+    return { ok: true, text: '{"to":"sid-2"}' };
+  };
+  await hooks["session.start"](c.$, {}, next());
+  await until(() => c.asked.some((x) => x.body.sid === "sid-2"));
+  assert.deepEqual([c.moved.sid, c.moved.id, c.moved.was, c.moved.mid === c.asked[0].body.mid], ["sid-2", "o1", "sid-1", true]);
+  assert.deepEqual([c.asked.at(-1).body.menu.commands.map((x) => x.name), c.asked.some((x) => x.body.did)], [["clear"], false]);
+});

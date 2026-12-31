@@ -27,10 +27,10 @@ const homeOf = async ($) => (await $.env.get("SLASH_RC_HOME")) || `${await $.env
 const isShared = async ($, home) => $.fs.exists(`${home}/on/${(await $.session.id()).replace(/[^A-Za-z0-9_-]/g, "")}.json`);
 
 // With a proof that this can write in slash-rc's folder, which a command of the model's in a sandbox can't (lib/proof.mjs).
-async function ask($, home, body) {
+async function ask($, home, body, route = "mod") {
   const proof = hex(crypto.getRandomValues(new Uint8Array(32)));
   await $.fs.write(`${home}/proof/${hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof)))}`, "");
-  const r = await $.http.fetch("http://slash-rc/local/mod", {
+  const r = await $.http.fetch(`http://slash-rc/local/${route}`, {
     method: "POST", socketPath: `${home}/rcd.sock`, timeoutMs: 40e3, headers: { "content-type": "application/json", "x-proof": proof },
     body: JSON.stringify({ sid: await $.session.id(), mid, ...body }),
   });
@@ -56,8 +56,16 @@ async function carryOut($, { do: what, name, until }) {
   }
   if (what !== "command" || /slash-rc/i.test(name) || !(await $.command.list()).some((c) => c.name === name)) return { error: "There is no such command." };
   if ((await stateOf($)) !== "idle") return { code: "busy" };
-  const { text, context } = await $.command.run({ command: name });
+  const was = await $.session.id(), { text, context } = await $.command.run({ command: name });
+  if (name === "clear" && (await $.session.id()) !== was) return { was };
   return { ok: true, text: text || (context || []).join("\n\n") };
+}
+
+// A phone's /clear has begun a new session here. If slash-rc shares that in the old one's place (lib/cleared.mjs), this goes on asking there.
+async function moveOn($, home, id, was) {
+  const { to } = await ask($, home, { id, was }, "session/cleared");
+  for (let i = 0; to && asking && i < 100; i++) await new Promise((r) => setTimeout(r, 50)); // the old session's last request comes to its end
+  if (to) await listen($, 5e3);
 }
 
 async function listen($, wait = 0) {
@@ -69,7 +77,7 @@ async function listen($, wait = 0) {
     for (let said = "", pause = PAUSE_MS; await isShared($, home);) {
       let order;
       try {
-        const menu = await menuOf($), now = JSON.stringify(menu), answer = await ask($, home, now === said ? {} : { menu });
+        const menu = await menuOf($), now = JSON.stringify([await $.session.id(), menu]), answer = await ask($, home, now === said ? {} : { menu });
         if (answer.off) throw 0; // it doesn't know this session (yet), and it is still written down as shared
         if (answer.exit) return;
         [said, pause, order] = [now, PAUSE_MS, answer.order];
@@ -78,7 +86,7 @@ async function listen($, wait = 0) {
         await nap(pause);
         pause = Math.min(pause * 2, LONGEST_MS);
       }
-      if (order) void carryOut($, order).catch((e) => ({ error: String(e?.message ?? e).slice(0, 500) })).then((did) => ask($, home, { did: { id: order.id, ...did } })).catch(() => {});
+      if (order) void carryOut($, order).catch((e) => ({ error: String(e?.message ?? e).slice(0, 500) })).then((did) => (did.was ? moveOn($, home, order.id, did.was) : ask($, home, { did: { id: order.id, ...did } }))).catch(() => {});
     }
   } catch { /* the session has ended, or slash-rc isn't there any more */ } finally { asking = false; }
 }

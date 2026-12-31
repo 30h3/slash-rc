@@ -29,6 +29,21 @@
     ],
     "SessionStart": [
       {
+        "matcher": "clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -f \"${SLASH_RC_HOME:-$HOME/.slash-rc}/clearing\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" courier",
+            "async": true
+          },
+          {
+            "type": "command",
+            "command": "[ -f \"${SLASH_RC_HOME:-$HOME/.slash-rc}/clearing\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" cleared",
+            "timeout": 5
+          }
+        ]
+      },
+      {
         "matcher": "startup|resume|fork",
         "hooks": [
           {
