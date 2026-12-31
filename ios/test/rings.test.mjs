@@ -25,8 +25,9 @@ test("notifications on the iPhone", { skip }, async (t) => {
   const session = async (d, sid, title) => { const s = await d.session(sid, { title, lines: [user(1, "Hello"), say(2, "m2", `Hi from ${title}.`), turn(3)] }); alive.push(s.courier()); return s; };
   const atlas = await session(desk, "atlas", "Fix the retries"), notes = await session(desk, "notes", "Release notes"), site = await session(laptop, "site", "Landing page");
 
-  const sentence = `{ aps: { alert: { title: "slash-rc", body: "${WORDS}" }, sound: "default", "thread-id": "slash-rc" }, at }`;
-  assert.ok(fs.readFileSync(path.join(ROOT, "push/src/push.mjs"), "utf8").includes(`JSON.stringify(${sentence})`), "what the service sends to Apple is what rings here");
+  const sentence = `{ aps: { alert: { title: "slash-rc", body: SAYS[what] }, sound: "default", "thread-id": "slash-rc" }, at }`;
+  const service = fs.readFileSync(path.join(ROOT, "push/src/push.mjs"), "utf8");
+  assert.ok(service.includes(`JSON.stringify(${sentence})`) && service.includes(`SAYS = { "": "${WORDS}"`), "what the service sends to Apple is what rings here");
   const file = path.join(tempDir(), "ring.apns");
   const ring = (at) => { fs.writeFileSync(file, JSON.stringify({ aps: { alert: { title: "slash-rc", body: WORDS }, sound: "default", "thread-id": "slash-rc" }, at })); h.simctl("push", APP, file); };
   // What iOS shows itself: its question, and notifications.
@@ -36,7 +37,7 @@ test("notifications on the iPhone", { skip }, async (t) => {
   // The app is in front, with that session and its request.
   const opens = async (title, gist) => {
     await until(() => h.do("front"), "the app to come to the front", 15e3);
-    await h.sees(new RegExp(`^${title}, Needs you`), 30e3);
+    await h.sees(new RegExp(`^${title}, Connected · Needs you`), 30e3);
     await h.sees(gist);
     await h.sees("Allow once", 8e3, "button");
   };
@@ -68,7 +69,7 @@ test("notifications on the iPhone", { skip }, async (t) => {
     await h.pastes();
     await h.sees(sees, 30e3);
   };
-  const settings = async () => { await h.tap("Settings"); await sleep(700); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await sleep(900); };
+  const settings = async () => { await h.menu(); await sleep(700); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await sleep(900); };
   const marks = {};
   let publishes = null;
   const publish = () => { publishes ??= site.ask("Bash", { command: "npm publish" }); }; // the laptop waits with that until it is away
@@ -89,11 +90,11 @@ test("notifications on the iPhone", { skip }, async (t) => {
     await h.sees(/^Landing page/, 30e3);
     assert.equal(await iOS(() => h.sees("Allow", 1500).then(() => true, () => false)), false, "iOS hasn't asked anything");
     await settings();
-    await h.sees(/^Off\. When a session needs you and this app is closed, this iPhone can show/);
+    await h.sees(/^Off\. This iPhone can tell you when a session needs you/);
     await shots("off");
     await h.tap("Turn on notifications");
     await iOS(() => h.tap("Allow", { wait: 10 }));
-    await h.sees(/^On\. When a session needs you/);
+    await h.sees(/^On\. While this app is closed, this iPhone tells you when a session needs you/);
     for (const [name, d] of Object.entries({ desk, laptop })) {
       const is = await inside((await there(d))[0]);
       assert.deepEqual([is.where, is.phone, is.whose], ["development", Buffer.alloc(32, 0xab).toString("base64url"), signs(d)], name);
@@ -176,7 +177,7 @@ test("notifications on the iPhone", { skip }, async (t) => {
 
   await step("what the app was asking goes with its session, and nothing is done", async () => {
     await begin();
-    await h.tap("Settings");
+    await h.menu();
     await h.tap("Stop sharing it at home");
     await h.sees("Stop sharing this session at home?");
     await leads();

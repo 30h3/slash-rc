@@ -55,3 +55,9 @@ import Testing
     #expect(session(guest.with("suggest", false))?.reachable == true && session(guest.with("suggest", true))?.reachable == false)
   }
 }
+
+@Test("people: a day is said as a day, and never as a time") func days() {
+  func one(_ since: Date?) -> People.Someone { People.Someone(id: "x", name: "bob", since: since) }
+  #expect(one(.now).connected == "Since today" && one(.now - 86400).connected == "Since yesterday" && one(nil).connected == "Connected")
+  #expect(one(Date(day: "2024-12-30")).connected == "Since December 30, 2024")
+}

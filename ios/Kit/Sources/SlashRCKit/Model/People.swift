@@ -14,6 +14,8 @@ public final class People {
     /// Nil once their account is deleted.
     public let name: String?
     public let since: Date?
+    /// "Since today", "Since December 30": the service gives days and no times.
+    public var connected: String { since.map { "Since \($0.day.replacing(#/^on /#, with: ""))" } ?? "Connected" }
     public var title: String { name.map { "@\($0)" } ?? "Deleted account" }
   }
 
@@ -48,10 +50,11 @@ public final class People {
   public func look() async {
     do {
       let said = try await account.asMe("GET", "people")
+      // Its days begin elsewhere, so there it can be tomorrow already.
       func all(_ list: String) -> [Someone] {
         said[list].list.compactMap { one in
           let name = one["name"].text.flatMap { Words.handle($0) == $0 ? $0 : nil }
-          return (one["id"].text ?? name).map { Someone(id: $0, name: name, since: Date(day: one["since"])) }
+          return (one["id"].text ?? name).map { Someone(id: $0, name: name, since: Date(day: one["since"]).map { min($0, .now) }) }
         }
       }
       (connected, asks, more, asked, blocked) = (all("people"), all("asks"), said["more"].count(9999) ?? 0, all("asked"), all("blocked"))

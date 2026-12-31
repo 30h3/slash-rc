@@ -27,6 +27,19 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await press("Try it without a computer");
     await h.sees(/^Fix the test that fails sometimes/, 15e3);
     await shots("01-list");
+    // With the largest letters the card is longer than its place. It opens where it says who suggests what.
+    h.set("content_size", "accessibility-extra-extra-extra-large");
+    const row = "Fix the test that fails sometimes";
+    for (let i = 0; i < 12 && !(await h.screen()).some((e) => e.kind === "text" && e.name === row); i++) await h.do("swipe", { from: [0.5, 0.75], to: [0.5, 0.45], slow: true }); // the list makes a row once it is near
+    await h.do("point", { at: await to(row, "text").then(({ x, y }) => [x, y]) });
+    for (const words of ["Send this to the session?", "anna suggests"]) {
+      const { at, in: shown } = await text(words);
+      assert.ok(at[1] >= shown[0] && at[1] + at[3] <= shown[1], `${words} is in sight: ${at} in ${shown}`);
+    }
+    if (pictures) h.shot(path.join(pictures, "02-suggestion-opens-largest-light.png"));
+    await h.tap("Back to sessions");
+    h.set("content_size", "large");
+    await sleep(1000);
     await h.tap("Fix the test that fails sometimes", { part: true });
     await h.sees(/Connected · anna is watching/);
     await text("Send this to the session?");

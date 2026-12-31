@@ -198,9 +198,9 @@ try {
     if ((await h.screen()).some((e) => /^Fix checkout retries/.test(e.name) && e.kind === "button")) await row("Fix checkout retries");
   }
   if (has("off")) await asking("off", "Bash", PUSH, {}, async () => {
-    await d.kill(); await h.sees(/^Not connected/, 60e3); await shot("off"); await d.up(); await h.tap("Try now").catch(() => {}); await h.sees("Connected", 30e3);
+    await d.kill(); await h.sees(/^Not connected/, 60e3); await shot("off"); await d.up(); await h.tap("Try now").catch(() => {}); await h.sees(/^Connected/, 30e3);
   });
-  if (has("settings")) { await h.tap("Settings"); await h.sees("This app"); await shot("settings"); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await shot("settings-below"); await h.do("swipe", { from: [0.5, 0.25], to: [0.5, 0.9] }); await question("confirm", "Stop sharing this session", "Stop sharing this session?"); await h.tap("Close"); }
+  if (has("settings")) { await h.menu(); await h.sees("This app"); await shot("settings"); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await shot("settings-below"); await h.do("swipe", { from: [0.5, 0.25], to: [0.5, 0.9] }); await question("confirm", "Stop sharing this session", "Stop sharing this session?"); await h.tap("Close"); }
   if (has("several")) {
     await h.adds(); await shot("pairing-more");
     const x = await session("notes", { scope: "cloud", title: "Release notes", cwd: "/home/dev/docs", lines: [user(1, "Draft the notes")] }, far);
@@ -212,7 +212,7 @@ try {
     await h.tap("Back to sessions").catch(() => {});
     const a = s.ask("Bash", PUSH, { cwd: CWD }), b = x.ask("Bash", { command: "gh release create v2.4.1 --notes-file notes.md" }, { cwd: "/home/dev/docs" });
     await h.sees(/gh release/, 30e3); await shot("several");
-    await h.tap("Settings"); await shot("settings-several"); await h.tap("Close");
+    await h.menu(); await shot("settings-several"); await h.tap("Close");
     a.cancel(); b.cancel();
   }
   // The same computer at home and through Cloud. Not with the state before, which has one of those codes too.

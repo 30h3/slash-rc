@@ -82,7 +82,7 @@ struct PeoplePart: View {
             Rule()
           }
           ForEach(people.connected) { one in
-            Button { show(.person(one.id)) } label: { Listed(name: one.title, says: one.since.map { "Connected since \($0.brief)" } ?? "Connected", isMark: true) { Chevron() } }.buttonStyle(RowButton())
+            Button { show(.person(one.id)) } label: { Listed(name: one.title, says: one.connected, isMark: true) { Chevron() } }.buttonStyle(RowButton())
           }
           ForEach(people.asked) { Listed(name: $0.title, says: "You asked. They have to accept.") { [one = $0] in button("Take back", .cancel, one, people) } }
           ForEach(people.blocked) { Listed(name: $0.title, says: $0.since.map { "Blocked \($0.day)" } ?? "Blocked") { [one = $0] in button("Unblock", .unblock, one, people) } }
@@ -212,7 +212,7 @@ struct PersonSheet: View {
   var body: some View {
     let isBusy = people.busy.contains(one.id), name = one.title
     Sheet(title: name) {
-      if let since = one.since { Say(verbatim: "Connected since \(since.brief)") }
+      Say(verbatim: one.connected)
       if one.name != nil {
         if phone.machines.contains(where: { phone.front(of: $0).takesGuests }) {
           Part(Text("Share your sessions")) {
