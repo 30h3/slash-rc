@@ -211,7 +211,7 @@ test("two people pick their names, connect, and one ends it, with the keyboard a
   await page.reload();
   const row = page.locator("details", { hasText: "@bob" }).locator("summary");
   await row.focus(); await key.press("Enter");
-  await page.getByRole("button", { name: "End it with @bob" }).focus();
+  await page.getByRole("button", { name: "End connection with @bob" }).focus();
   await key.press("Enter");
   await page.getByText("Nobody yet.").waitFor();
   assert.deepEqual((await bob.people()).people, []);

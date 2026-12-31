@@ -168,7 +168,7 @@ const close = ({ name, since }) => html`<li><details name="person">
 <summary><b>@${name}</b> <span>connected since ${dayInWords(since)}</span> <span class="turn"><span class="shut">End</span><span class="open">Keep</span></span></summary>
 <p>You two can’t share sessions any more then. Their phones lose what your computers share with them as soon as a computer hears of it, and the other way round. To connect again, one of you asks and the other accepts.</p>
 <div class="side">
-${person("end", name, html`<button class="btn danger" aria-label="End it with @${name}">End it</button>`)}
+${person("end", name, html`<button class="btn danger" aria-label="End connection with @${name}">End connection</button>`)}
 ${person("block", name, html`<button class="btn danger" aria-label="Block @${name}">Block</button>`)}
 </div>
 <p class="small">Blocked, they can’t ask you again. They aren’t told.</p>
