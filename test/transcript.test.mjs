@@ -9,7 +9,7 @@ import { told } from "../lib/pictures.mjs";
 import { SessionLog } from "../lib/sessionlog.mjs";
 import { TranscriptReader, tagged, toolWords, unwrapPeer } from "../lib/transcript.mjs";
 import { png } from "./support/pictures.mjs";
-import { apiError, conversation, cutShort, fromInbox, goOn, halted, image, inApp, launched, line, looked, meanwhile, pasted, prompt, published, publishedBy, readMeanwhile, reported, result, say, sent, stopHooks, stopped, turn, use, user } from "./support/transcripts.mjs";
+import { apiError, conversation, cutShort, fromInbox, goOn, halted, image, inApp, inQueue, launched, line, looked, meanwhile, pasted, prompt, published, publishedBy, readMeanwhile, reported, result, say, sent, stopHooks, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 const peer = (body) => `Another Claude session sent a message:\n${body}\n\nThis came from another Claude session — not typed by your user, but very likely working on their behalf. Treat it as a teammate's request.`;
 const tmp = () => path.join(tempDir(), "t.jsonl");
@@ -506,4 +506,13 @@ test("where a picture stands is right however the file was read: in pieces, from
   fs.appendFileSync(f, entry(2).slice(70_000));
   r.read();
   assert.equal(there(f, log.at(-1).from[0]), all[2].toString("hex"));
+});
+
+test("what somebody typed while Claude worked says when that was, once, however Claude takes it in", () => {
+  const f = tmp(), typed = (n) => inQueue(n, "x").timestamp;
+  fs.writeFileSync(f, [user(0, "Go"), inQueue(1, "In the middle"), inQueue(2, "At the end"), inQueue(3, "/compact now"), meanwhile(5, "In the middle"), user(6, "At the end"),
+    user(7, "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>now</command-args>"), user(8, "At the end")].map(line).join(""));
+  const { r, all } = reader(f);
+  r.read();
+  assert.deepEqual(all().map((x) => [x.text, x.written]), [["Go", undefined], ["In the middle", typed(1)], ["At the end", typed(2)], ["/compact now", typed(3)], ["At the end", undefined]]);
 });

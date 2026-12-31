@@ -7,10 +7,11 @@ import test from "node:test";
 import { fakeSession } from "./support/chat.mjs";
 import { sleep, until } from "./support/daemon.mjs";
 import { GuestStore, MOST_EACH } from "../lib/cloud/guests.mjs";
+import { Peer } from "../lib/cloud/peer.mjs";
 import { Core, EVENTS, ROUTES } from "../lib/core.mjs";
-import { GUEST } from "../lib/guests.mjs";
+import { GUEST, MOST_A_DAY, OTHER } from "../lib/guests.mjs";
 import { Names } from "../lib/names.mjs";
-import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
+import { DEFAULTS, ensureHome, onFile } from "../lib/paths.mjs";
 
 ensureHome();
 const ROOM = "r".repeat(43), person = (c) => c.repeat(22), BOB = person("b"), CY = person("c");
@@ -36,6 +37,7 @@ function start(t, { file = fresh(), push = null, now = false } = {}) {
   return c;
 }
 const old = new Date(Date.now() - 3600e3).toISOString();
+const watchedOf = (sid) => JSON.parse(fs.readFileSync(onFile(sid), "utf8")).watched || [];
 const put = (c, s, rec) => c.core.put(s, { ts: new Date().toISOString(), ...rec });
 
 test("the list of what a guest may ask and hear is this one, and each of these is a decision that somebody has made", () => {
@@ -159,7 +161,8 @@ test("from now on: nothing from before comes out by any way, also not after a ga
 
   // slash-rc starts again, with the session as the tool has it.
   c.core.detach(bob);
-  const d = start(t, { file: c.file }), info = { title: "OLD title", cwd: "/OLD/folder", startedAt: s.startedAt }, two = fakeSession(d.core, "atlas", info, "cloud");
+  const d = start(t, { file: c.file }), watched = watchedOf("atlas"), info = { title: "OLD title", cwd: "/OLD/folder", startedAt: s.startedAt }, two = fakeSession(d.core, "atlas", info, "cloud");
+  two.s.watched = watched;
   d.bobs = d.store.phone(c.bobs.id);
   d.guests.restore();
   d.core.rewrite(two.s, [{ kind: "user", id: "old-user", text: "OLD words", ts: old }, { kind: "assistant", id: "old-odd", text: "OLD with a time that lies", ts: new Date(Date.now() + 1e7).toISOString() }, { kind: "assistant", id: "fresh-id", text: "OLD under another id", ts: null }, { kind: "user", id: "new-user", text: "NEW words", ts: new Date().toISOString() }]);
@@ -283,8 +286,11 @@ test("it ends with the session, with Cloud off for it, and when the guest is rem
 test("after a restart a share goes on only for the same session, and never for one that was turned off and shared anew by an older version", async (t) => {
   const c = start(t), ada = c.own("ada"), { s } = fakeSession(c.core, "atlas", {}, "cloud");
   await c.share(ada, "atlas");
-  const kept = fs.readFileSync(c.file, "utf8"), again = (info) => { fs.writeFileSync(c.file, kept); const d = start(t, { file: c.file }); if (info) fakeSession(d.core, "atlas", info, "cloud"); d.guests.restore(); return d.guests.who("atlas").map((g) => g.user); };
+  const kept = fs.readFileSync(c.file, "utf8"), tags = watchedOf("atlas"), again = (info, watched = tags) => { fs.writeFileSync(c.file, kept); const d = start(t, { file: c.file }); if (info) fakeSession(d.core, "atlas", info, "cloud").s.watched = watched; d.guests.restore(); return d.guests.who("atlas").map((g) => g.user); };
   assert.deepEqual([again({ startedAt: s.startedAt }), again({ startedAt: new Date(1).toISOString() }), again(null)], [["bob"], [], []]);
+  // slash-rc 0.5.0 writes the session's file without what it doesn't know. Cloud can have been off there for the session, and on again.
+  assert.deepEqual([tags.length, again({ startedAt: s.startedAt }, undefined), again({ startedAt: s.startedAt }, ["another"])], [1, ["bob"], []]);
+  assert.deepEqual(again({ startedAt: s.startedAt }, null), []);
 });
 
 test("another key for the computer, another relay, or a spoiled file: nobody is a guest any more", () => {
@@ -324,3 +330,167 @@ test("when the disk is full nothing is shared, and an end that can't be written 
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).shares, {});
 });
 
+
+// All that a guest sees of a session, as they get it when they open it.
+const opened = (c, d, sid) => { const conn = c.guest(d, { watch: { sid } }), [m] = c.heard(conn, "sync"); c.core.detach(conn); return m; };
+
+test("from now on goes by when a message was written, not by when the tool took it, also after a restart", async (t) => {
+  const c = start(t), { s } = fakeSession(c.core, "atlas", {}, "cloud"), ada = c.own("ada"), send = (id, text) => c.ask(ada, "POST /api/sessions/atlas/send", { epoch: s.log.epoch, id, text });
+  s.driver.deliver = () => {}; // the tool is busy
+  for (const [id, text] of [["message-0001", "OLD by its id"], ["message-0002", "OLD by its words"], ["message-0003", "OLD, and taken after a restart"]]) await send(id, text);
+  await sleep(3);
+  await c.share(ada, "atlas");
+  await sleep(3);
+  await send("message-0004", "NEW");
+  c.core.hand(s);
+  put(c, s, { kind: "user", id: "r1", text: "OLD by its id", via: "phone", msg: "message-0001" });
+  put(c, s, { kind: "user", id: "r2", text: "OLD by its words", via: "phone" });
+  put(c, s, { kind: "user", id: "r4", text: "NEW", via: "phone" });
+  put(c, s, { kind: "user", id: "r5", text: "OLD, typed at the computer during a turn", via: "terminal", written: old });
+  put(c, s, { kind: "user", id: "r6", text: "NEW at the computer", via: "terminal", written: new Date().toISOString() });
+  assert.deepEqual(opened(c, c.bobs, "atlas").put.map((r) => r.text), ["NEW", "NEW at the computer"]);
+  assert.ok(!("written" in s.log.get("r5")));
+
+  const d = start(t, { file: c.file }), watched = watchedOf("atlas"), two = fakeSession(d.core, "atlas", { startedAt: s.startedAt }, "cloud");
+  two.s.watched = watched;
+  d.guests.restore();
+  const now = new Date().toISOString();
+  put(d, two.s, { kind: "user", id: "r3", text: "OLD, and taken after a restart", via: "phone" });
+  d.core.rewrite(two.s, [...["r1", "r2", "r5", "r3"].map((id) => ({ kind: "user", id, text: `OLD ${id}`, ts: now })), { kind: "user", id: "r4", text: "NEW", ts: now }]);
+  assert.deepEqual(opened(d, d.store.phone(c.bobs.id), "atlas").put.map((r) => r.text), ["NEW"]);
+});
+
+test("a step without a time that has left the log is still from before when it changes", async (t) => {
+  const c = start(t), { s } = fakeSession(c.core, "atlas", {}, "cloud"), ada = c.own("ada");
+  put(c, s, { kind: "tool", id: "old-steps", name: "plan", summary: "OLD", state: "done", ts: null });
+  for (let n = 0; n < 510; n++) put(c, s, { kind: "assistant", id: `old-${n}`, text: "x", ts: old });
+  assert.equal(s.log.get("old-steps"), null);
+  await c.share(ada, "atlas");
+  await sleep(3);
+  put(c, s, { kind: "tool", id: "old-steps", name: "plan", summary: "OLD, changed", state: "done", ts: null });
+  put(c, s, { kind: "tool", id: "new-steps", name: "plan", summary: "NEW", state: "done", ts: null });
+  assert.deepEqual(opened(c, c.bobs, "atlas").put.map((r) => r.id), ["new-steps"]);
+});
+
+test("a guest doesn't learn who another guest is, or how much there was before", async (t) => {
+  const c = start(t), { s } = fakeSession(c.core, "atlas", {}, "cloud"), ada = c.own("ada");
+  for (let n = 0; n < 37; n++) put(c, s, { kind: "assistant", id: `old-${n}`, text: "x", ts: old });
+  for (const who of [BOB, CY]) await c.share(ada, "atlas", who);
+  await sleep(3);
+  s.log.put({ kind: "user", id: "one", text: "Try it", via: "phone", author: "bob", ts: new Date().toISOString() });
+  s.log.put({ kind: "user", id: "two", text: "My own", via: "phone", ts: new Date().toISOString() });
+  const [bobs, cys] = [c.bobs, c.cys].map((d) => opened(c, d, "atlas"));
+  assert.deepEqual([bobs, cys].map((m) => m.put.map((r) => r.author)), [["bob", undefined], [OTHER, undefined]]);
+  for (const m of [bobs, cys]) assert.ok(m.put[0].o > 1000 && m.c > 1000 && m.put[1].o === m.put[0].o + 1, "it begins anywhere, and goes on from there");
+  assert.notEqual(bobs.put[0].o, cys.put[0].o);
+  // With these numbers everything still fits together: what is new comes as a piece, and the page before is where it was.
+  const bob = c.guest(c.bobs, { watch: { sid: "atlas", epoch: bobs.epoch, c: bobs.c } });
+  assert.deepEqual([c.heard(bob, "sync")[0].reset, c.heard(bob, "sync")[0].put], [undefined, []]);
+  put(c, s, { kind: "assistant", id: "three", text: "More" });
+  await until(() => c.heard(bob, "sync").length > 1);
+  const next = c.heard(bob, "sync")[1];
+  assert.deepEqual([next.from, next.put.map((r) => r.id)], [bobs.c, ["three"]]);
+  assert.deepEqual((await c.ask(bob, "GET /api/sessions/atlas/items", { epoch: bobs.epoch, before: next.put[0].o })).put.map((r) => r.id), ["one", "two"]);
+});
+
+test("what a request asks a guest sees once it is answered, in the step's own record as well", async (t) => {
+  const c = start(t), { s } = fakeSession(c.core, "atlas", {}, "cloud"), ada = c.own("ada");
+  await c.share(ada, "atlas", BOB, { all: true });
+  const step = { kind: "tool", id: "call-1", name: "shell", summary: "SECRET command", does: "SECRET", state: "running" }, seen = () => opened(c, c.bobs, "atlas").put.find((r) => r.id === "call-1");
+  s.driver.outputs.set("call-1", { output: "", input: { command: "SECRET" } });
+  put(c, s, step); // the tool writes it down before it asks
+  assert.deepEqual(Object.keys(seen()).sort(), ["c", "id", "kind", "name", "o", "state", "ts"]);
+  const bob = c.guest(c.bobs, { watch: { sid: "atlas" } }), output = () => c.ask(bob, "GET /api/sessions/atlas/output", { id: "call-1" });
+  assert.equal(await output(), "404 gone");
+  const wait = c.core.ask(s, { ask: "permission", tool: "shell", input: { command: "SECRET" } }, 60), a = [...s.asks.values()][0];
+  a.call = "call-1";
+  put(c, s, { ...step, out: "SECRET" });
+  assert.equal(seen(), undefined);
+  assert.equal(await output(), "404 gone");
+  assert.doesNotMatch(JSON.stringify(bob.got), /SECRET/);
+  c.core.settle(s, a, "left"); // it goes on at the computer, unanswered
+  assert.doesNotMatch(JSON.stringify(seen() || ""), /SECRET/);
+  assert.equal(await output(), "404 gone");
+  s.asks.delete(a.id); // after a while that is forgotten here
+  assert.deepEqual([seen().name, seen().summary], ["shell", undefined]);
+  Object.assign(a, { still: false, how: "allowed" });
+  c.core.record(s, a);
+  assert.equal(seen().summary, "SECRET command");
+  assert.deepEqual((await output()).input, JSON.stringify({ command: "SECRET" }, null, 2));
+  await until(() => c.heard(bob, "sync").some((m) => m.put.some((r) => r.summary === "SECRET command")), "it comes by itself, too");
+  void wait;
+});
+
+test("guests have so many bytes a day, all of them together, and then the owner's phones still have theirs", async (t) => {
+  const c = start(t), { s } = fakeSession(c.core, "atlas", {}, "cloud"), ada = c.own("ada");
+  await c.share(ada, "atlas", BOB, { all: true });
+  const bob = c.guest(c.bobs, { watch: { sid: "atlas" } }), sum = c.heard(bob, "hello")[0].sessions[0], items = () => c.ask(bob, "GET /api/sessions/atlas/items", { epoch: sum.epoch });
+  put(c, s, { kind: "tool", id: "t", name: "shell", state: "done" });
+  s.driver.outputs.set("t", { output: "x", input: {} });
+  assert.ok(MOST_A_DAY <= 64 * 1024 * 1024, "of the 256 MiB that a relay lets through, and lib/core.mjs gives 150 to large files");
+  assert.equal(c.guests.spent(MOST_A_DAY * 0.75 - 1), true);
+  assert.equal(Array.isArray((await items()).put), true);
+  assert.equal(c.guests.spent(1), true);
+  assert.deepEqual([await items(), await c.ask(bob, "GET /api/sessions/atlas/output", { id: "t" })], ["429 enough", "429 enough"], "from here on only what is new");
+  assert.equal((await c.ask(ada, "GET /api/sessions/atlas/output", { id: "t" })).output, "x");
+  assert.equal(c.guests.spent(MOST_A_DAY * 0.25), false);
+  t.mock.timers.enable({ apis: ["Date"], now: (Math.floor(Date.now() / 864e5) + 1) * 864e5 });
+  assert.equal(c.guests.spent(1), true, "a new day");
+});
+
+test("a guest's phone may ask less often than one's own", async (t) => {
+  const c = start(t), many = async (dev) => { let n = 0; while ((await c.core.api(dev, "GET", "/api/state")).status === 200) n++; return n; };
+  const own = await many({ id: "ada", via: "cloud" }), guest = await many({ id: c.bobs.id, via: "guest", guest: BOB });
+  assert.ok(guest >= 40 && guest < 50 && own >= 60, `${guest} and ${own}`);
+});
+
+test("what was refused because the disk is full doesn't come back later, and what was ended doesn't either", async (t) => {
+  const c = start(t), { s } = fakeSession(c.core, "atlas", {}, "cloud"), ada = c.own("ada"), dir = path.dirname(c.file), shared = () => Object.keys(JSON.parse(fs.readFileSync(c.file, "utf8")).shares);
+  const full = async (what) => { fs.chmodSync(dir, 0o500); try { return await what(); } finally { fs.chmodSync(dir, 0o700); } };
+  assert.equal(await full(() => c.share(ada, "atlas", BOB, { all: true })), "507 room");
+  c.core.saveLate();
+  c.store.touch(c.cys); // anything else that writes the file
+  assert.deepEqual([shared(), c.store.shares, c.guests.who("atlas")], [[], {}, []]);
+  // The session's own file has to say so as well. If only that can't be written, the other one doesn't keep it.
+  const on = path.dirname(onFile("atlas"));
+  fs.chmodSync(on, 0o500);
+  try { assert.equal(await c.share(ada, "atlas", BOB, { all: true }), "507 room"); } finally { fs.chmodSync(on, 0o700); }
+  assert.deepEqual([shared(), c.guests.who("atlas")], [[], []]);
+  // One that goes on stays as it was.
+  await c.share(ada, "atlas");
+  assert.equal(await full(() => c.share(ada, "atlas", BOB, { all: true })), "507 room");
+  c.core.saveLate();
+  assert.equal(JSON.parse(fs.readFileSync(c.file, "utf8")).shares.atlas.who[BOB].all, false);
+  assert.equal(c.guests.who("atlas")[0].all, false);
+  // An end counts at once, and is written as soon as that is possible. One that fails to begin meanwhile doesn't bring the old one back.
+  assert.equal((await full(async () => { const r = await c.ask(ada, "POST /api/sessions/atlas/guests", { guest: BOB, on: false }); assert.equal(await c.share(ada, "atlas", CY), "507 room"); return r; })).unwritten, true);
+  assert.deepEqual([shared(), c.guests.who("atlas")], [["atlas"], []]);
+  c.core.saveLate();
+  assert.deepEqual(shared(), []);
+  await c.share(ada, "atlas");
+  assert.equal(await full(() => c.guests.remove(BOB)), "unwritten");
+  assert.equal(await full(() => c.share(ada, "atlas", CY)), "507 room");
+  c.core.saveLate();
+  const back = new GuestStore("relay.example.org", () => ROOM, c.file);
+  assert.deepEqual([back.all.map((g) => g.user), back.shares], [["cyd"], {}]);
+  void s;
+});
+
+test("each byte between here and a guest counts, whatever it is, and with the last of them the line closes. A phone of one's own isn't counted", (t) => {
+  const c = start(t), peer = (via) => {
+    const line = { sent: 0, over: false, closed: new Promise(() => {}), send(f) { this.sent += f.length; }, close() { this.over = true; } };
+    const p = new Peer({ line, dev: { id: "x", via }, core: c.core, still: () => true, onUp() {} });
+    p.channel = { pack: () => [Buffer.alloc(1024 * 1024), Buffer.alloc(1024 * 1024)], take: () => null };
+    return p;
+  };
+  const bob = peer("guest"), cy = peer("guest"), own = peer("cloud"), mib = 1024 * 1024;
+  bob.say({ k: "ping" });
+  cy.frame(Buffer.alloc(mib));
+  assert.equal(c.guests.gone, 3 * mib);
+  for (let n = 0; n < 40; n++) { own.got = own.sent; own.say({ k: "ping" }); }
+  assert.equal(c.guests.gone, 3 * mib);
+  for (let n = 0; n < 40 && !bob.line.over; n++) { bob.got = bob.sent; bob.say({ k: "ping" }); }
+  assert.deepEqual([bob.line.over, own.line.over, bob.line.sent < MOST_A_DAY], [true, false, true]);
+  cy.say({ k: "ping" });
+  assert.deepEqual([cy.line.over, cy.line.sent], [true, 0], "all guests together");
+});

@@ -188,13 +188,15 @@ The iPhone app has it, too, from the next build on. So far that has been tried o
 
 ## People who watch
 
-You can share a session with somebody else. They see it on their phone, from then on or with everything so far, and can suggest a message; it goes in when you send it, and nothing else of theirs does. That takes slash-rc Cloud, and an account for both of you.
+You can share a session with somebody else. They get it from then on, or with everything so far, and can't send, allow or stop anything. That takes slash-rc Cloud, and an account for both of you.
+
+**The computer's side of this is there, and the apps have no screens for it yet.** Until they do, it is for whoever writes an app of their own.
 
 1. Each of you picks a user name in the account, and one asks the other to connect.
 2. Their phone shows a 6-digit number. Take it from them in person or on the phone, and type `/slash-rc confirm @bob 482913`. That is once for each phone.
 3. `~/.slash-rc/slash-rc share <id> @bob` shares a session, and `… @bob everything` with what was said before. `unshare` ends it, and so does the end of the session. `status` says who can watch.
 
-The computer can do all of this. The apps don't have screens for it yet. **They read whatever the tool prints from then on.** [What a guest can and can't do](docs/cloud/threat-model.md#people-you-share-with).
+**They read whatever the tool prints from then on.** [What a guest can and can't do](docs/cloud/threat-model.md#people-you-share-with).
 
 ## Notifications
 

@@ -121,3 +121,21 @@ test("neither the link nor the code, nor what the code stands for, is in the log
   assert.ok(it.logged.length > 2);
   for (const what of [signIn.link.split("/").at(-1), url.split("#")[1], codeOf(it)]) assert.ok(!it.logged.join("\n").includes(what));
 });
+
+test("out of its account, a computer has no guests any more. While the account's time is over it keeps them, and lets none in", async (t) => {
+  for (const [code, stay] of [["computer", 0], ["over", 1]]) {
+    const it = start(t), { cloud } = it, removed = [], line = () => { return { used: false, shut: false, get closed() { this.used = true; return Promise.resolve(); }, close() { this.shut = true; } }; };
+    cloud.core.guests = { spent: () => true, who: () => [], remove: (id, why) => { removed.push(why); cloud.guests.revoke(id); } };
+    cloud.account.take({ pass: PASS, at: 1.8e9, until: 1.8e9 + 3e5, asked: cloud.account.kept.key });
+    cloud.guests.add({ person: "b".repeat(22), user: "bob", key: "k".repeat(43), route: "bobs-route" });
+    assert.equal(cloud.takesGuests(), true);
+    cloud.isOut("later");
+    assert.equal(cloud.guests.all.length, 1, "no other answer counts for that");
+    cloud.isOut(code);
+    assert.deepEqual([cloud.guests.all.length, removed.length, cloud.takesGuests()], [stay, 1 - stay, false], code);
+    const l = line();
+    await cloud.serve(l, { as: "phone", key: "bobs-route" });
+    assert.deepEqual([l.shut, l.used], [true, false]);
+    t.mock.timers.reset();
+  }
+});
