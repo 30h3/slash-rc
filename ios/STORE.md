@@ -1,6 +1,6 @@
 # The iPhone app in the App Store
 
-**State: prepared, not submitted.** Nothing of this has been sent to Apple. The company is in Apple's developer program since 2026-12-30. What is here:
+**State: in App Store Connect as a draft, not submitted.** Build 3 (1.0) of version 0.6.0 is uploaded, on 2026-12-31. The company is in Apple's developer program since 2026-12-30. What is here:
 [what is still missing](#what-is-still-missing), the texts, the notes for whoever reviews the app, the pictures it takes, what in Apple's rules could stand
 in the way, and what only the owner can do, in order. Apple's rules and limits were read on 2026-12-27, those on people (1.2), privacy and age on 2026-12-31; they change.
 
@@ -11,7 +11,7 @@ For the first version: with slash-rc Cloud, both ways to sign in, and not in the
 | | What | Who | Step |
 |---|---|---|---|
 | **At Apple** | The key for signing in and the key for notifications. The identifier `ai.slash-rc.app` is registered, with both capabilities | Owner | 4 |
-| | The app's record in App Store Connect; the name could be taken | Owner | 8 |
+| | The draft still has the texts, pictures and privacy answers from before people could share sessions, and build 2 | Owner | 9 |
 | **Services** | The account service takes Apple's sign-ins, and one has worked, on a real iPhone | Owner, then a test | 5 |
 | | The push service runs, and its line is in `ios/Store.xcconfig`. Or the first version goes without notifications | Owner | 6 |
 | | The web app, the relay and the account service that this version talks to are online: getting in by a number and *Connections* need all three, and slash-rc on the computer in the version that has them | Whoever publishes | 7 |
@@ -19,10 +19,8 @@ For the first version: with slash-rc Cloud, both ways to sign in, and not in the
 | **People** | Somebody reads hello@slash-rc.ai and answers in time. The notes promise 2 days, as the owner chose | Owner | 1 |
 | **Texts** | In the notes: the iPhones it was tested on. For the review: a name, a phone number and an e-mail address | Owner | 9 |
 | | The video for the reviewer, taken with a camera | Owner | 7 |
-| | The privacy page is online, names both Apple and GitHub, and says what an account keeps. **User names and people aren't on it yet**: the name, who is connected with whom, requests and blocks, and that a report is a mail | Whoever publishes | 2 |
-| **Pictures** | Six in each of the two sizes. Last taken on 2026-12-30. **All again**: since then a session has a button for sharing in its bar | A script | [Pictures](#pictures) |
+| **Pictures** | Taken on 2026-12-31 with 0.6.0, seven in each of the two sizes, not in App Store Connect yet. The seventh is a proposal. Again if one of these screens has changed by then | Owner | 9 |
 | **Answers** | [Privacy](#the-privacy-answers), age, encryption, and the countries without those of the EU | Owner | 1, 9 |
-| **Version** | The app calls itself 0.1 (`MARKETING_VERSION`), and slash-rc is 0.6.0 | Owner | 10 |
 
 ## To decide before the first version
 
@@ -96,8 +94,8 @@ FROM YOUR IPHONE
 • Look at what it sends you: screenshots, films, documents
 • Answer questions with a choice, with several, or in your own words
 • Have all your sessions in one list, from one computer or several. What needs you comes first
-• Give a session a name of your own. With Claude Code, switch models and run commands, too
 • Stop what is running
+• With slash-rc Cloud, give a session a name of your own and, in Claude Code, switch models and run commands
 • Be told while the app is closed that a session needs you, if you turn that on. The notification never says what it is about, and names nobody
 
 WHAT YOU NEED
@@ -115,7 +113,7 @@ SHARE A SESSION
 Let somebody watch a session of yours: from now on, or from its beginning. You connect by user name, both of you agree, and you type the number that their phone shows, once. They can make suggestions, and nothing they suggest reaches the session until you send it. Stop sharing, block or report somebody at any time. Nobody can be searched for. Both of you sign in for this.
 
 WHAT IS CONNECTED
-See by computer which phones and chat apps are connected, and where each session is open. End a connection with a tap, or let in another phone of yours.
+With slash-rc Cloud, see by computer which phones and chat apps are connected, and where each session is open. End a connection with a tap, or let in another phone of yours.
 
 PRIVATE
 What goes between your iPhone and your computer is encrypted, wherever you are. There are no ads and no analytics, and at home there is no account. The app's keys are in the iPhone's Keychain, and it never writes a conversation down.
@@ -158,13 +156,13 @@ Sharing is private, between two people who know each other. Nobody can be search
 - Contact: hello@slash-rc.ai, in the app and on https://slash-rc.ai
 
 SIGNING IN
-Optional: a code and the demo work without it. With Apple or GitHub (4.8), it finds one's computers from any network through our relay, and gives a user name and people. "Your account" has Sign out and Delete account, which deletes at once (5.1.1(v)).
+Optional: a code and the demo work without it. With Apple or GitHub (4.8), it finds one's computers from any network through our relay, and gives a user name and people. "Your account", under Connections, has Sign out and Delete account, which deletes at once (5.1.1(v)).
 
 WHAT IT ASKS FOR
 Camera: to scan the code, or take a picture for a message. Local network: to reach the computer. Notifications: once turned on in Settings. Adding to photos: once a picture is saved.
 
 NOTIFICATIONS
-Off until turned on in Settings, which takes a paired computer (4.5.4). They say one of three fixed sentences and never what it is about: "A session needs your attention.", "Someone shared a session with you.", "Someone suggested something for a session."
+Off until turned on in Settings, which takes a computer: one's own, or one that somebody shares a session from (4.5.4). They say one of three fixed sentences and never what it is about: "A session needs your attention.", "Someone shared a session with you.", "Someone suggested something for a session."
 
 NOT A REMOTE DESKTOP
 The app shows no screen of the computer and mirrors no software (4.2.7). It shows conversations in its own interface, like a chat app, and runs no code that it receives (2.5.2). A page published on claude.ai opens in SFSafariViewController.
@@ -185,7 +183,8 @@ sizes](https://developer.apple.com/help/app-store-connect/reference/app-informat
 
 From April 2027 on, an app built with the iOS 27.1 SDK or later also needs pictures for the iPhone Duo: 1398 × 2034 outside and 2007 × 2853 inside.
 
-A seventh could show a suggestion with **Send** and **Dismiss**. The script doesn't take that one yet.
+The first size is the one that Apple requires for an iPhone app. With a headline above the phone, as in the set for the store, the second can be made from the same pictures: the
+screen is scaled down into the frame either way.
 
 The first three are what people see in a search. In this order:
 
@@ -195,8 +194,9 @@ The first three are what people see in a search. In this order:
 4. A question with its choices
 5. A plan
 6. The first one again, at night
+7. A session that somebody watches, with what they suggest: a proposal, with the headline "Share your session. Stay in charge."
 
-`node ios/test/pictures.mjs <id> <folder> store` takes these six as JPEG on the simulated iPhone that you name, with made-up names and no other company's.
+`SLASH_RC_SIMULATOR=<id> node ios/test/pictures-store.mjs <folder>` takes them as JPEG on the simulated iPhone that you name, with made-up names and no other company's.
 
 ## Risks
 
@@ -208,7 +208,7 @@ What in [Apple's guidelines](https://developer.apple.com/app-store/review/guidel
 | 4.2.7 | An app that mirrors "specific software or services" of a computer has to stay on the local network | slash-rc shows no screen and mirrors no program. But a reviewer may see it that way. At home it keeps to the rule even then; **slash-rc Cloud wouldn't**. If Apple insists, the app goes without Cloud ([how](#to-decide-before-the-first-version)), and without people. Apps that do the same over the internet are in the store |
 | 1.2 | Where people send each other something there have to be a filter before it is posted, a way to report it "and timely responses", blocking, and a published contact. Nothing in the rule exempts private sharing | All four are there, and the notes have a paragraph on them. The filter is a person: nothing a guest writes reaches a session until its owner sends it. User names are filtered as well: insults, and names that pass for the service or for a company, can't be had. After a report the owner can [take a name away](../docs/accounts.md#taking-a-user-name-away) or [shut the account out](../docs/accounts.md#shutting-somebody-out). **The weakest points**: what an owner shares goes to the guest unfiltered, the filter for names is a list of clear cases in some languages, and an answer in time takes somebody who reads the mail. Without all this: no people in the first version |
 | 4.8 | An app that signs people in through another company also has to offer a way that asks for a name and an address at most, lets them hide that address, and doesn't follow them | **With GitHub's alone it would be refused.** Apple's own button is the first of the two in the build for the store (`APPLE_SIGN_IN` in `ios/Store.xcconfig`). It asks for no name and no address |
-| 5.1.1(v) | Whoever can make an account in the app has to be able to delete it there | *Delete account* in Settings, and on the first screen for whoever is signed in and has no computer. It asks once, and says what follows. And nobody is made to sign in: a code and the demo do without |
+| 5.1.1(v) | Whoever can make an account in the app has to be able to delete it there | *Delete account* under *Connections*, and on the first screen for whoever is signed in and has no computer. It asks once, and says what follows. And nobody is made to sign in: a code and the demo do without |
 | 2.3.1, 2.1 | Nothing may be promised that isn't there, and what is there has to work while they look | The account service and the relay have to run, and take Apple's sign-in, from the day the app is submitted |
 | 2.2 | No betas, trials or tests in the store | Neither the texts nor the app call Cloud a beta, though the web app does. That it will cost something one day brings in rule 3.1.1, Apple's own way of paying, on the day it does |
 | 5.2.1, 2.3.7 | No names or brands of others without their leave | Only as the names of the tools it works with, in the description and in the app, with the sentence that slash-rc isn't theirs. Not in the name, subtitle, keywords, icon or pictures |
