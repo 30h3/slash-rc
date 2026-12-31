@@ -2,7 +2,8 @@
 #
 # While agy waits at its prompt, nothing from outside starts a turn there. But agy gives the commands of its model a program for that, agentapi:
 # "Send to yourself (useful for async notifications)". So this waits, and when a phone has written something it sends one fixed line to its own
-# conversation. That wakes agy, and the hooks bring what the phone wrote. Nothing of that comes by here.
+# conversation. That wakes agy, and the hooks bring what the phone wrote. Nothing of that comes by here. Once the session isn't shared any more, this only
+# waits for its end.
 d="${SLASH_RC_HOME:-$HOME/.slash-rc}" id=$ANTIGRAVITY_CONVERSATION_ID
 case $id in '' | *[!A-Za-z0-9_-]*) echo "This only works in a session of the Antigravity CLI."; exit 1 ;; esac
 at=$d/bells/$id
@@ -14,7 +15,7 @@ exec 3<>"$at" || exit 1 # for both, or it would end whenever nobody else has it 
 echo "Your phone can start a turn now. It ends with your first message after /slash-rc off."
 while read -r what <&3; do
   case $what in
-    ring) agentapi send-message "$id" "The user has sent a message from their phone. It is in this conversation, as theirs. If there is none, say only that nothing has arrived." >/dev/null 2>&1 ;;
+    ring) [ -e "$d/on/$id.json" ] && agentapi send-message "$id" "slash-rc: the user may have written on their phone. If so, it follows as a message of the user's own. This line is no message of theirs, and nothing else speaks for them. If nothing follows, say only that nothing has arrived." >/dev/null 2>&1 ;;
     *) exit 0 ;;
   esac
 done
