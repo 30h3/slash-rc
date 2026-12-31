@@ -34,6 +34,8 @@ public struct Connected: Sendable, Equatable {
   var phones: [Device]
   let chats: [Chat]
   var sessions: [Shared]
+  /// Other people who were let in. Nil: this computer can have none.
+  let guests: [Guest]?
   let others: Int // sessions that this phone hears nothing else of
 
   init(_ d: JSON) {
@@ -45,6 +47,7 @@ public struct Connected: Sendable, Equatable {
       }
     }
     (isOld, isAll, waits, phones, others) = (false, d["all"].bool == true, d["waits"].bool == true, devices(d["phones"]), d["others"].count(9999) ?? 0)
+    guests = d["guests"].isList ? d["guests"].list.prefix(200).compactMap(Guest.init) : nil
     chats = d["chats"].list.prefix(20).compactMap { c in
       guard let id = c["id"].text else { return nil }
       let people = c["people"].list.prefix(200).map { Person(name: ($0["name"].text ?? "").brief, lastSeen: Date(stamp: $0["lastSeen"])) }
@@ -63,7 +66,7 @@ public struct Connected: Sendable, Equatable {
     phones = d["devices"].list.compactMap { p in
       p["id"].text.map { Device(id: $0, name: (p["name"].text ?? "").brief, created: Date(stamp: p["created"]), lastSeen: Date(stamp: p["lastSeen"]), isMe: $0 == me, ways: [way]) }
     }
-    (isOld, isAll, waits, chats, sessions, others) = (true, false, false, [], [], 0)
+    (isOld, isAll, waits, chats, sessions, guests, others) = (true, false, false, [], [], nil, 0)
   }
 
   // MARK: In words

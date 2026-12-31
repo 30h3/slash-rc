@@ -22,7 +22,7 @@ extension Phone {
   func together(with c: Computer) -> [Computer] { [c] + [partner(of: c)].compactMap(\.self) }
 
   /// Every computer once. Of two ways that belong together, the one at home stands for both.
-  public var machines: [Computer] { computers.filter { $0.entry.from == nil || partner(of: $0) == nil } }
+  public var machines: [Computer] { computers.filter { !$0.isGuest && ($0.entry.from == nil || partner(of: $0) == nil) } }
 
   /// The way to a computer that counts now: the one that is connected, at home if both are. If none is, the one that can say most about why.
   public func front(of c: Computer) -> Computer {
@@ -37,7 +37,7 @@ extension Phone {
   /// else the way that was there last.
   public var rows: [Row] {
     var rows: [Row] = []
-    for computer in computers {
+    for computer in computers where !computer.isGuest {
       for row in computer.sessions.map({ Row(computer: computer, session: $0) }) {
         guard let i = rows.firstIndex(where: { isSame($0.id, row.id) }) else { rows.append(row); continue }
         if computer.isBetter(than: rows[i].computer) { rows[i] = row }
@@ -50,6 +50,7 @@ extension Phone {
   /// connected right now under different names are two.
   func isSame(_ a: Place, _ b: Place) -> Bool {
     let both = computers.filter { $0.id == a.computer || $0.id == b.computer }
+    if both.contains(where: \.isGuest) { return a == b } // two computers of one person have the same name here
     return a.session == b.session && (both.count < 2 || partner(of: both[0]) === both[1] || both[0].name == both[1].name || !both.allSatisfy(\.live))
   }
 
@@ -67,7 +68,7 @@ extension Phone {
   public func rows(_ rows: [Row], of c: Computer) -> [Row] { rows.filter { row in together(with: c).contains { $0 === row.computer } } }
 
   /// The others here that have the same name, so that alone doesn't say which of them is meant.
-  private func twins(of c: Computer) -> [Computer] { computers.filter { $0 !== c && $0 !== partner(of: c) && $0.name.looksLike(c.name) } }
+  private func twins(of c: Computer) -> [Computer] { c.isGuest ? [] : computers.filter { $0 !== c && !$0.isGuest && $0 !== partner(of: c) && $0.name.looksLike(c.name) } }
 
   /// What tells a computer from its twins, or nil if it has none: the way to it, or if theirs is the same where it is, and if even that is, since
   /// when this phone has been paired with it.

@@ -16,7 +16,7 @@ export const LINES = [user(1, "Hello"), say(2, "m2", "Hi there.")], OCTOCAT = { 
 // Computers in octocat's account, each with a session that is open through Cloud, and what is between them and everybody's phones.
 export class Town {
   static async start(t, ...names) {
-    const w = Object.assign(new Town(), { a: await Accounts.start(t), rig: await Rig.start(WANTS_PASS), computers: {}, ends: [] });
+    const w = Object.assign(new this(), { a: await Accounts.start(t), rig: await Rig.start(WANTS_PASS), computers: {}, ends: [] });
     t.after(async () => { for (const end of w.ends) await end(); await w.rig.stop(); });
     w.net = { relay: w.rig.url, WebSocket, origin: ORIGIN };
     w.web = w.a.s.webApp();

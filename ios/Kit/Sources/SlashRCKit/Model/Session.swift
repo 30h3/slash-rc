@@ -52,6 +52,14 @@ public struct Session: Identifiable, Sendable, Equatable {
   let tellsTurns: Bool // an older one says nothing about them
   public let subagents: Int // that work in the background, or 0 if it doesn't say so
   let isBusy: Bool // there is something to stop
+  /// The name that somebody has given it, which is its title then, and what its tool calls it.
+  public let given: String?, called: String?
+  /// Who else may watch it.
+  public let watchers: [Watcher]
+  /// Nil if its computer is from before that.
+  public let orders: Orders?
+  /// It is somebody else's, and shared with this phone. Nil for one's own.
+  public let shared: Shared?
 
   @MainActor
   init?(_ json: JSON) {
@@ -70,6 +78,10 @@ public struct Session: Identifiable, Sendable, Equatable {
     began = json["turn"].span.map { Date.now - $0 / 1000 }
     tellsTurns = json.members.contains { $0.name == "turn" }
     subagents = json["helpers"].count(999) ?? 0
+    (given, called) = (json["name"].text?.brief, json["called"].text?.brief)
+    watchers = json["guests"].list.compactMap(Watcher.init)
+    orders = json["orders"].text.map { Orders(rawValue: $0) ?? .soon }
+    shared = json["guest"].bool == true ? Shared(json) : nil
     let w = json["waits"]
     waits = w["ask"].text.map { ask in
       Waits(kind: Card.Kind(rawValue: ask) ?? .permission, text: Words.inspect((w["text"].text ?? "").cut(400)), isCode: w["code"].bool == true, since: w["since"].time ?? .distantPast, count: w["count"].count(999) ?? 1)
@@ -77,7 +89,7 @@ public struct Session: Identifiable, Sendable, Equatable {
     let said = json["state"].text ?? ""
     isBusy = said != "idle"
     // Without a way in for messages there is no telling whether it is still there.
-    let reachable = json["online"].bool == true || !listens || said == "waiting" || said == "computer"
+    let reachable = json["online"].bool == true || (!listens && shared == nil) || said == "waiting" || said == "computer"
     state = reachable ? State(rawValue: said) ?? .working : .offline
   }
 

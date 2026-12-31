@@ -96,6 +96,9 @@ public final class Connections {
   var at: String { computer.name.isEmpty ? "your computer" : phone.name(of: computer) }
   private var short: String { at.cut(Connected.name) }
 
+  /// Other people who were let in there.
+  public var guests: [Guest] { said?.guests ?? [] }
+
   // MARK: Asking
 
   /// For as long as something of it stands on the screen: nobody says when a phone comes or goes.

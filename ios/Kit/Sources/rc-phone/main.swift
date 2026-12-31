@@ -172,8 +172,8 @@ func shown(_ s: Shown) -> JSON {
 
 /// What is on the screen.
 func screen(_ c: Conversation) -> JSON {
-  func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "pictures": ids(m.pictures), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool)), "back": .bool(m.canTakeBack)] }
-  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "pictures": ids(r.pictures), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "says": r.kind == .tool ? .text(Line([r], isOpen: false).spoken) : .null, "shown": r.kind == .shown ? shown(r.shown) : .null] }
+  func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "pictures": ids(m.pictures), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool)), "back": .bool(m.canTakeBack), "author": JSON(m.author)] }
+  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "author": JSON(r.author), "pictures": ids(r.pictures), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "says": r.kind == .tool ? .text(Line([r], isOpen: false).spoken) : .null, "shown": r.kind == .shown ? shown(r.shown) : .null] }
   let items = c.items.map { item -> JSON in
     switch item {
     case .said(let r): record(r)
@@ -193,9 +193,35 @@ func screen(_ c: Conversation) -> JSON {
   return [
     "session": .text(c.id), "on": .text(c.computer.id), "one": JSON(abs(ObjectIdentifier(c).hashValue) >> 12), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "latest": .text(c.latest), "cards": .list(cards),
     "draft": .text(c.draft), "pictures": .list(c.pictures.map { ["id": .text($0.id), "ready": .bool($0.whole != nil)] }), "takesPictures": .bool(c.takesPictures), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canSend": .bool(c.canSend), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
+    "guest": .bool(c.isGuest), "clearing": .bool(c.isClearing), "suggestions": .list(c.suggestions.map(suggested)), "orders": .list(c.orders.map(ordered)), "watched": .list(c.watched.map { .text($0.json["ask"].text ?? "") }),
     "doubt": c.doubt.map { d in .list([.text(d.title)] + (d.now.map { [shown($0.title), shown($0.gist)] } ?? []) + [.text(d.line), .text(d.button)]) } ?? .null,
   ]
 }
+
+func suggested(_ s: Suggestion) -> JSON { ["id": .text(s.id), "text": .text(s.text), "marked": JSON(s.marked), "user": .text(s.user), "state": .text(s.state.rawValue), "command": JSON(s.command)] }
+func ordered(_ o: Order) -> JSON {
+  ["id": .text(o.id), "do": .text(o.what.rawValue), "name": .text(o.name), "state": .text(o.state.rawValue), "mine": .bool(o.isMine), "became": .text(o.became), "text": .text(o.text), "error": .text(o.error), "other": .bool(o.isOther), "ran": .text(o.ran), "to": JSON(o.to)]
+}
+func went(_ reply: Reply) -> JSON {
+  switch reply {
+  case .done: "done"
+  case .asks(let words): ["asks": .text(words)]
+  case .failed(let words): ["failed": .text(words)]
+  }
+}
+/// A session in the list, with what people have to do with it.
+func listed(_ s: Session) -> JSON {
+  [
+    "id": .text(s.id), "title": .text(s.title), "given": JSON(s.given), "called": JSON(s.called), "orders": JSON(s.orders?.rawValue), "state": .text(s.state.rawValue), "waits": JSON(s.waits?.kind.rawValue),
+    "watchers": .list(s.watchers.map { [.text($0.handle), $0.isAll ? "all" : "from now on", $0.isHere ? "here" : "away"] }),
+    "shared": s.shared.map { ["owner": .text($0.owner), "computer": .text($0.computer), "all": .bool($0.isAll), "since": .bool($0.since != nil), "suggests": .bool($0.suggests)] } ?? .null,
+  ]
+}
+func suggestion(_ m: JSON) throws -> Suggestion {
+  guard let one = try conversation(m).suggestions.first(where: { $0.text == m["text"].text }) else { throw LinkError(message: "There is no such suggestion.", code: "suggestion") }
+  return one
+}
+func place(_ m: JSON) throws -> Place { Place(computer: try computer(m).id, session: m["session"].text ?? "atlas") }
 
 func choice(_ m: JSON) -> Card.Choice {
   switch m["choice"].text {
@@ -403,6 +429,46 @@ func act(_ m: JSON) async throws -> JSON {
     let all = try account(m).people
     guard let deed = People.Deed(rawValue: m["what"].text ?? ""), let one = (deed == .unblock ? all.blocked : all.connected + all.asks + all.asked).first(where: { $0.title == m["who"].text }) else { throw LinkError(message: "There is nobody like that.", code: "nobody") }
     return .bool(await all.does(deed, one))
+
+  // Being a guest, and having some.
+  case "own and shared":
+    let phone = phone(m)
+    return [
+      "own": .list(phone.rows.map { listed($0.session) }), "shared": .list(phone.sharedRows.map { listed($0.session) }), "machines": list(phone.machines.map(\.name)), "headings": list(phone.headings.map(\.name)),
+      "visited": .list(phone.visited.map { [.text($0.name), JSON($0.owner), .text($0.connection), JSON($0.trouble)] }), "only": .bool(phone.isOnlyGuest), "takes": .list(phone.machines.map { [.bool($0.takesNames), .bool($0.takesGuests)] }),
+    ]
+  case "wait at": phone(m).wantNumber(at: m["name"].text ?? "")
+  case "let a guest in":
+    let p = phone(m)
+    guard let one = try account(m).people.connected.first(where: { $0.name == m["name"].text }), let end = LetIn(from: p, guest: one) else { throw LinkError(message: "There is nobody like that.", code: "nobody") }
+    await end.letIn(m["number"].text ?? "")
+    guard case .done(let done) = end.state else { return ["problem": JSON(end.problem)] }
+    return ["phone": .text(done.phone), "on": list(done.isOn), "notOn": list(done.isNotOn), "away": list(done.away), "refused": .list(done.refused.map { [.text($0.computer), .text($0.why)] })]
+  case "candidates":
+    return .list(phone(m).candidates(for: try place(m)).map { [.text($0.handle), $0.isIn ? "in" : "not in", $0.watches.map { $0.isAll ? "all" : "from now on" } ?? .null] })
+  case "guests": return .list(phone(m).connections(of: try computer(m)).guests.map { ["id": .text($0.id), "handle": .text($0.handle), "sessions": list($0.sessions), "more": JSON($0.more), "here": .bool($0.isHere)] })
+  case "share": return went(await phone(m).share(try place(m), with: m["guest"].text ?? "", everything: m["all"].bool == true))
+  case "unshare": return went(await phone(m).unshare(try place(m), with: m["guest"].text ?? ""))
+  case "remove guest": return went(await phone(m).remove(guest: m["guest"].text ?? "", from: try computer(m)))
+  case "rename": return went(await phone(m).rename(try place(m), to: m["name"].text ?? ""))
+  case "rename computer": return went(await phone(m).rename(try computer(m), to: m["name"].text ?? ""))
+  case "arrivals":
+    let p = phone(m), all = p.arrivals
+    if m["seen"].bool == true { all.forEach(p.sees) }
+    return list(all.map { "\($0.name) \($0.says)" })
+  case "accept": return went(await (try conversation(m)).accept(try suggestion(m), from: Suggestion.From(rawValue: m["from"].text ?? "") ?? .them, knows: m["knows"].bool == true))
+  case "dismiss": return went(await (try conversation(m)).dismiss(try suggestion(m)))
+  case "take back": return went(await (try conversation(m)).takeBack(try suggestion(m)))
+  case "menu":
+    let c = try conversation(m), reply = await c.loadMenu()
+    guard reply == .done, let menu = c.menu else { return went(reply) }
+    return ["model": .text(menu.model), "models": list(menu.models), "note": JSON(menu.note), "commands": .list(menu.commands(for: m["typed"].text ?? "").map { [.text($0.name), .text($0.from.rawValue), JSON($0.warning)] })]
+  case "run":
+    let c = try conversation(m)
+    guard let command = c.menu?.commands.first(where: { $0.name == m["name"].text }) else { throw LinkError(message: "There is no such command.", code: "command") }
+    return went(await c.run(command, knows: m["knows"].bool == true))
+  case "use": return went(await (try conversation(m)).use(model: m["name"].text ?? ""))
+  case "within": try computer(m).clearedWithin = .milliseconds(m["ms"].int ?? 0)
 
   // A computer that is in no account: yes and no.
   case "add it": phone(m).add(with: m["with"].text.flatMap(Account.Way.init) ?? .github)
