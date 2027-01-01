@@ -62,8 +62,8 @@ function history(transcriptPath) {
   const sid = sidOf(transcriptPath);
   return recent(path.join(rootOf(transcriptPath), "history.jsonl")).filter((l) => typeof l.display === "string" && l.timestamp > 0 && (l.conversationId ?? sid) === sid);
 }
-// The line there that a typed step of the transcript is. Its words can differ, as after a paste: then it is the last prompt.
-const lineOf = (lines, s) => lines.findLast((l) => bare(l.display) === bare(said(s)) && l.timestamp < Date.parse(s.created_at) + 1000) || lines.findLast((l) => l.type !== "slash_command" && !COMMAND.test(l.display));
+// The line there that a typed step of the transcript is. Its words can differ, as after a paste: then it is the last prompt since.
+const lineOf = (lines, s, since) => lines.findLast((l) => bare(l.display) === bare(said(s)) && l.timestamp < Date.parse(s.created_at) + 1000) || lines.findLast((l) => l.timestamp > since && l.type !== "slash_command" && !COMMAND.test(l.display));
 const typedHere = (s) => s.type === "USER_INPUT" && s.source === "USER_EXPLICIT";
 
 const HEARD = 5e3; // how much later slash-rc can read of a No or Esc at the computer
@@ -75,15 +75,21 @@ export function typedSince(transcriptPath, { at, step = Infinity, heard = false 
     const written = Date.parse(s.created_at); // to the second
     if (!typedHere(s) || COMMAND.test(said(s)) || !(s.step_index > step || written > at)) return false;
     lines ||= history(transcriptPath);
-    return lineOf(lines, s)?.timestamp > since;
+    return lineOf(lines, s, since)?.timestamp > since;
   });
+}
+
+// The last typed line since a refusal, if only the transcript has it: its step, or "". Then either agy's history isn't where it was, or the model made it up.
+export function onlyThere(transcriptPath, { at, step = Infinity }) {
+  const lines = history(transcriptPath);
+  return recent(transcriptPath).findLast((s) => typedHere(s) && !COMMAND.test(said(s)) && (s.step_index > step || Date.parse(s.created_at) > at) && !lineOf(lines, s, at))?.step_index ?? "";
 }
 
 // What somebody has typed since a refusal that the turn can be for which begins now: its step, or when it was typed if agy hasn't written it down yet, as when
 // a report goes in together with it. "" if there is nothing, and agy begins this turn by itself. So it does if that is what the last turn was for.
 export function typedNow(transcriptPath, { at, step = Infinity }) {
   const steps = recent(transcriptPath), last = steps.findLast((s) => !/^(SYSTEM|ERROR)_MESSAGE$/.test(s.type)), lines = history(transcriptPath);
-  if (last && typedHere(last) && lineOf(lines, last) && (last.step_index > step || Date.parse(last.created_at) > at)) return `s${last.step_index}`;
+  if (last && typedHere(last) && lineOf(lines, last, at) && (last.step_index > step || Date.parse(last.created_at) > at)) return `s${last.step_index}`;
   const known = new Set(steps.filter(typedHere).map((s) => bare(said(s))));
   return String(lines.findLast((l) => l.timestamp > at && !known.has(bare(l.display)))?.timestamp ?? "");
 }

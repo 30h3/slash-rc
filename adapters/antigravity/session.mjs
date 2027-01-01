@@ -28,7 +28,7 @@ import { onBlack } from "../../lib/qr.mjs";
 import { Tail } from "../../lib/tail.mjs";
 import { Bell, COMMAND } from "./bell.mjs";
 import { NOBODY, STILL, asks, inFront, restOf, sandboxed, unasked } from "./unasked.mjs";
-import { Log, PLAIN, answered, isIt, notes, oldSkill, pathOf, prompt, refused, typedNow } from "./records.mjs";
+import { Log, PLAIN, answered, isIt, notes, oldSkill, onlyThere, pathOf, prompt, refused, typedNow } from "./records.mjs";
 import { REFUSED, Refusal } from "./refusal.mjs";
 
 const HARNESS = { id: "antigravity", app: "Antigravity", who: "Antigravity", command: "/slash-rc" };
@@ -38,7 +38,7 @@ const ENOUGH = { injectSteps: [{ errorMessage: { userMessage: `${PLAIN}Stopped f
 const ALLOWED = { decision: "auto_approve" }, DENIED = { decision: "deny", reason: "The user denied this." }, STOPPED = { decision: "deny", reason: "The user stopped this from their phone." };
 
 const NOTHING = { decision: "deny", reason: "The user refused a step or stopped the turn before this, and hasn't written since. Nothing is done until they do." };
-const ASIDE = "This is from slash-rc. The user has refused a step or stopped the turn, and hasn't written since. So this is only to let you know what has ended in the background. Call no tool: each call is refused. Say in one sentence what has ended.";
+const ASIDE = "This is from slash-rc. The user has refused a step or stopped the turn, and as far as slash-rc can tell hasn't written since. So this is only to let you know what has ended in the background. Call no tool: each call is refused. Say in one sentence what has ended.";
 
 const BACK = "The computer has this session again. You can follow it here, and a message gets in while Antigravity is working. Type /slash-rc there to have it here.";
 const FOLLOW = "Until then the computer has this session, and you can follow it here.";
@@ -56,6 +56,7 @@ const WITHOUT = {
 };
 const lacks = ([why, what], again, phone) => `${why}, so ${phone ? "a message" : "a message from your phone"} gets in only while Antigravity is working: to change that, ${phone ? "go to the computer, " : ""}${what.replace("/slash-rc", again)}.`;
 const THERE = "slash-rc's bell.sh is running now, so a message gets in at any time.";
+const UNSURE = "You refused a step or tapped Stop before this, and Antigravity's history doesn't show that you have typed anything since. So nothing was done. Send your message from your phone, or start Antigravity again.";
 const WAITS = "Something in the background has ended. You refused a step or tapped Stop before that, so Antigravity waits for your next message.";
 const APART = "The computer lost touch with slash-rc. Until it is back, Antigravity asks only there.";
 const SILENT = "slash-rc doesn't answer, so this session isn't shared now. Type /slash-rc to try again."; // for whoever typed something at the computer
@@ -381,10 +382,10 @@ export class Session {
   }
 
   enough() {
-    const first = !this.refusal.told;
-    this.refusal.told = true;
-    if (first) this.log.note(WAITS);
-    return { injectSteps: first ? [{ errorMessage: { userMessage: PLAIN + WAITS } }] : [], terminationBehavior: "terminate" };
+    const unsure = onlyThere(this.transcript, this.refusal), why = unsure === "" ? WAITS : UNSURE, first = this.refusal.told !== why + unsure;
+    this.refusal.told = why + unsure;
+    if (first) this.log.note(why);
+    return { injectSteps: first ? [{ errorMessage: { userMessage: PLAIN + why } }] : [], terminationBehavior: "terminate" };
   }
 
   // ---- calls
