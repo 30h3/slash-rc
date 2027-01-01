@@ -33,7 +33,7 @@ test.after(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const idOf = (k) => `${String(k).padStart(8, "0")}-aaaa-4aaa-8aaa-000000000000`;
+const idOf = (k) => `${String(k).padStart(8, "0")}-aaaa-4aaa-8aaa-${String(process.pid).padStart(12, "0")}`;
 
 // A bell that is there from the start, and wakes agy as agentapi does.
 const woken = (it) => ({ there: true, rings: 0, hang: () => true, say(what) { if (what === "ring" && this.there) { this.rings++; this.wakes(); } return this.there; }, end() {}, wakes: () => it().agy.tell(agyWrites.report(it().sid, "The user has sent a message from their phone.")) });
