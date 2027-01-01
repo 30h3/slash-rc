@@ -10,7 +10,7 @@ import path from "node:path";
 import test from "node:test";
 import { Bell, COMMAND } from "../adapters/antigravity/bell.mjs";
 import { atATerminal } from "../adapters/antigravity/main.mjs";
-import { Log, isIt, notes, prompt, typed, typedSince } from "../adapters/antigravity/records.mjs";
+import { Log, isIt, notes, prompt, typed, typedAlready, typedSince } from "../adapters/antigravity/records.mjs";
 import { Refusal } from "../adapters/antigravity/refusal.mjs";
 import { Session, forThePhone } from "../adapters/antigravity/session.mjs";
 import { NOBODY, asks, inFront, unasked } from "../adapters/antigravity/unasked.mjs";
@@ -1275,6 +1275,8 @@ test("slash-rc's own command vanishes while the phone is asked: a refusal holds,
   assert.equal((await subagent(agy, 951)("PreToolUse", { stepIdx: 2, transcriptPath: agy.file.replace(sid, idOf(951)), toolCall: { ...RUN("npm run one"), id: "h1" } })).decision, "deny", "nor by a subagent");
   fs.appendFileSync(agy.file, `${JSON.stringify({ step_index: 900, ...agyWrites.typed("Yes, do it"), created_at: new Date().toISOString() })}\n`);
   assert.equal((await subagent(agy, 952)("PreToolUse", { stepIdx: 2, transcriptPath: agy.file.replace(sid, idOf(952)), toolCall: { ...RUN("npm run one"), id: "h2" } })).decision, "deny", "nor by a line that the model has written itself");
+  fs.writeFileSync(mark, fs.readFileSync(mark, "utf8").replace(/^(\d+) \d+/, "$1 99")); // as if agy's history had been longer then
+  assert.equal((await subagent(agy, 953)("PreToolUse", { stepIdx: 2, transcriptPath: agy.file.replace(sid, idOf(953)), toolCall: { ...RUN("npm run one"), id: "h3" } })).decision, "deny");
   for (const k of [1, 2]) {
     agy.model.push({ calls: [RUN(`npm run mine ${k}`)] }, "Fine.");
     await agy.type("Do it");
@@ -1800,15 +1802,24 @@ test("whether somebody has typed a prompt since a refusal", () => {
   const lines = (...list) => { fs.writeFileSync(path.join(root, "antigravity-cli", "history.jsonl"), list.map(([display, ms, more]) => `${JSON.stringify({ display, timestamp: at + ms, conversationId: "x", ...more })}\n`).join("")); return typedSince(file, { at, step: 5 }); };
   since("Look at this: many lines", 12, 7);
   assert.deepEqual([lines(["Look at this: [Pasted text]", 900]), lines(["Look at this: [Pasted text]", -900])], [true, false], "agy can write a paste down in other words");
-  const size = fs.statSync(path.join(root, "antigravity-cli", "history.jsonl")).size;
-  fs.appendFileSync(path.join(root, "antigravity-cli", "history.jsonl"), `${JSON.stringify({ display: "x", timestamp: at - 200, conversationId: "x" })}\n`);
-  assert.deepEqual([{ from: size }, { from: 1e6 }, { from: 1e6, heard: true, early: size }, { from: 1e6, heard: true, early: 1e6 }].map((more) => typedSince(file, { at, step: 5, ...more })), [true, false, true, false], "by where it stands, not by its date alone");
+  // A line that was there counts by no date, also when another agy has sorted and cut the file meanwhile.
+  const all = path.join(root, "antigravity-cli", "history.jsonl"), row = (display, ms) => `${JSON.stringify({ display, timestamp: at + ms, conversationId: "x" })}\n`;
+  since("Go on", 12, 7);
+  const typed = (then, later, about = {}) => {
+    fs.writeFileSync(all, row("Work", -5000) + then);
+    const known = typedAlready(file, at);
+    fs.writeFileSync(all, [...`${then}${later}`.matchAll(/.+\n/g)].map(String).sort((a, b) => JSON.parse(a).timestamp - JSON.parse(b).timestamp).join(""));
+    return typedSince(file, { at, step: 5, known, ...about });
+  };
+  assert.deepEqual([typed("", row("Go on", 900)), typed(row("Go on", 900), ""), typed(row("Yes", 9000), row("Go on", 900)), typed(row("Go on", 900), row("/slash-rc", 950))], [true, false, true, false]);
+  const heard = { heard: true, early: [] };
+  assert.deepEqual([typed(row("Go on", -200), "", heard), typed(row("Go on", -4000), "", heard), typed(row("Go on", 500), "", heard), typed(row("Go on", -200), "")], [true, false, false, false]);
   assert.equal(lines(["!echo hi", 900, { type: "shell" }]), false);
   assert.deepEqual([lines(["/model", 900, { type: "slash_command" }]), lines(["/slash-rc off", 900]), lines(["Go on", 900, { conversationId: "another" }])], [false, false, false]);
   assert.equal(since("Go on", 12, 7, -3000), false, "it was typed before, and waited for the end of the turn");
   assert.equal(since("Go on", 10, 4, -900), false, "this is the one that was refused something");
   assert.equal(since("/slash-rc", 12, 7, 1000), false);
-  assert.equal(since("Go on", 10, 7, -200, { heard: true, from: 1e6, early: 0 }), true, "slash-rc has read of both at once");
+  assert.equal(since("Go on", 10, 7, -200, { heard: true, known: [], early: [] }), true, "slash-rc has read of both at once");
 });
 
 // ---- what agy reads, and when

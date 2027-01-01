@@ -36,5 +36,7 @@ if [ $s -gt 128 ]; then
 elif [ ! "$was" ] || [ "${typed:-0}" -gt "$was" ]; then
   rm -f "$mark"
   exit 0
+elif [ "${typed:-0}" -lt "$was" ]; then
+  echo "$PPID ${typed:-0}" >"$mark" # an agy that ended has shortened the file: from here on, the next prompt counts
 fi
 echo '{"decision":"deny","reason":"Nobody has allowed this, and slash-rc has ended. Nothing is done until the user writes the next prompt. Tell them."}'

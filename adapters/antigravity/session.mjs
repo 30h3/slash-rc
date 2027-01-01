@@ -28,7 +28,7 @@ import { onBlack } from "../../lib/qr.mjs";
 import { Tail } from "../../lib/tail.mjs";
 import { Bell, COMMAND } from "./bell.mjs";
 import { NOBODY, STILL, asks, inFront, restOf, sandboxed, unasked } from "./unasked.mjs";
-import { Log, PLAIN, answered, guarded, historySize, isIt, notes, oldSkill, onlyThere, pathOf, prompt, refused, typedNow } from "./records.mjs";
+import { Log, PLAIN, answered, guarded, isIt, notes, oldSkill, onlyThere, pathOf, prompt, refused, typedAlready, typedNow } from "./records.mjs";
 import { REFUSED, Refusal } from "./refusal.mjs";
 
 const HARNESS = { id: "antigravity", app: "Antigravity", who: "Antigravity", command: "/slash-rc" };
@@ -344,7 +344,7 @@ export class Session {
     if (what.began) return this.flows.add(what.began);
     const ours = (e) => e.conversationId === this.sid;
     const to = what !== "typed" && [...this.asks.values()].filter((a) => a.phoned && ours(a.hook.event) && (!what.denied || a.hook.event.stepIdx === what.denied));
-    if (to.length) this.hold({ whole: true, heard: true, early: Math.max(...to.map((a) => a.early)) });
+    if (to.length) this.hold({ whole: true, heard: true, early: to.at(-1).early });
     if (what.denied) this.closed((e) => ours(e) && e.stepIdx === what.denied, "denied-computer");
     const no = this.arming === "run" && this.boxed && what !== "typed";
     this.setup = this.arming = false;
@@ -409,7 +409,7 @@ export class Session {
       return this.expect(e);
     }
     const id = `${e.stepIdx}.${++this.asked}`, { key, also, at, unseen } = asks;
-    const ask = { id, hook, key, also, at, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: 0, phoned: false, early: historySize(this.transcript), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
+    const ask = { id, hook, key, also, at, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: 0, phoned: false, early: typedAlready(this.transcript), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
     this.asks.set(id, ask);
     if (there) this.settleDown(ask);
     else this.toPhone(ask);
