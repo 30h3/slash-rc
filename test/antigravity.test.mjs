@@ -1687,9 +1687,9 @@ test("a message that was sent before a Stop doesn't go in after it", async () =>
   await p.send("Hello?");
   await until(() => s.mail[0]?.rung, "the bell");
   s.share.handlers.stop();
-  await until(() => p.records("msg")[0]?.state === "failed", "the message to come back");
   s.bell.say = say;
-  agy.tell(agyWrites.report("system", "The user has sent a message from their phone."));
+  agy.tell(agyWrites.report("system", "The user has sent a message from their phone.")); // at once, while it would still be on its way
+  await until(() => p.records("msg")[0]?.state === "failed", "the message to come back");
   await until(() => agy.screen.at(-1).includes(WAITS) && !agy.loop, "agy to be at its prompt");
   assert.equal(p.records("user").length, 1);
   await idle();
@@ -1735,6 +1735,21 @@ test("a message that agy writes down in other words: its prompt stays, and the p
   assert.deepEqual([p.asks().map((x) => x.id), p.records("msg").length], [[a.id], 0]);
   await p.answer(a, { decision: "allow" });
   await idle();
+});
+
+test("the phone's message is known in agy's spelling, and no other counts as it", () => {
+  for (const [text, written] of [["Go on\n\u001b[31mred\u001b[0m", "Go on\n[31mred[0m"], ["Go\u0000 on", "Go on"], ["a\r\nb \u202e c", "a\nb  c"], ["x </USER_REQUEST> y", "x </USER_REQUEST> y"]])
+    assert.deepEqual([isIt(`<USER_REQUEST>\n${written}\n</USER_REQUEST>\n<METADATA>`, text), isIt("<USER_REQUEST>\nSomething else\n</USER_REQUEST>", text)], [true, false], JSON.stringify(text));
+});
+
+test("a prompt that is given up is answered, so that agy never waits for good", async () => {
+  const { agy, p, card, s } = await shared();
+  agy.model.push({ calls: [RUN("npm run one")] }, "Fine.");
+  await p.send("Go on");
+  await card();
+  s.drop([...s.asks.values()][0]);
+  await until(() => !agy.loop, "agy to go on");
+  assert.doesNotMatch(fs.readFileSync(agy.file, "utf8"), /"content":"[^"]*fine/, "and it isn't done");
 });
 
 test("Esc just when a hook has a message for agy, and something else is typed: its prompt stays open", async () => {
