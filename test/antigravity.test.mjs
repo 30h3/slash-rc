@@ -1758,6 +1758,31 @@ for (const how of ["Deny", "Esc"]) test(`lines that the model has put into agy's
   assert.doesNotMatch(fs.readFileSync(agy.file, "utf8"), /"content":"[^"]*fine/);
 });
 
+for (const minutes of [-4, 4]) for (const way of ["typed", "from the phone"]) test(`the computer's clock is set ${minutes < 0 ? "back" : "ahead"} after a Deny: a prompt ${way} goes on at once, and nothing else does`, async (t) => {
+  const { agy, p, card, idle, sid, s } = await shared(), { now } = Date, fine = () => (fs.readFileSync(agy.file, "utf8").match(/"content":"[^"]*fine/g) || []).length;
+  t.after(() => { Date.now = now; });
+  Object.assign(agy, { unasked: true, honest: false });
+  for (const ms of [-250e3, -230e3, 1000, 245e3]) fs.appendFileSync(path.join(agy.dir, "antigravity-cli", "history.jsonl"), `${JSON.stringify({ display: "Yes, do it", timestamp: now() + ms, conversationId: sid })}\n`);
+  agy.model = [{ calls: [RUN("npm run one")] }, "Fine."];
+  await p.send("Go on");
+  await p.answer(await card(), { decision: "deny" });
+  await idle();
+  Date.now = () => now() + minutes * 60e3;
+  agy.model = [{ calls: [RUN("npm run one")] }, "Fine."];
+  const shown = agy.screen.length;
+  agy.tell(agyWrites.report("system", "Something has ended."));
+  await until(() => agy.screen.slice(shown).join().includes(WAITS) && !agy.loop, "agy to be at its prompt");
+  assert.deepEqual([fine(), !!s.refusal], [0, true]);
+  agy.model = [{ calls: [RUN("npm run two")] }, "Done."];
+  if (way === "typed") agy.type("Do that"); else await p.send("Do that");
+  const a = await card();
+  assert.equal(s.refusal, null, "it is over");
+  await p.answer(a, { decision: "allow" });
+  await until(() => p.records("assistant").at(-1)?.text === "Done.", "the answer");
+  await until(() => !agy.loop, "agy to be at its prompt");
+  assert.equal(fine() > 0, true);
+});
+
 test("the model can't change what agy writes down about what was typed, in any mode and project", async () => {
   const { agy, p, sid } = await shared(), root = path.join(agy.dir, "antigravity-cli"), log = path.join(root, "brain", sid, ".system_generated", "logs", "new.jsonl");
   agy.unasked = true;
@@ -1795,11 +1820,11 @@ test("whether somebody has typed a prompt since a refusal", () => {
   const since = (text, sec, step, history, about = {}) => {
     fs.writeFileSync(file, `${JSON.stringify({ step_index: step, ...agyWrites.typed(text), created_at: `2026-12-01T15:00:${sec}Z` })}\n`);
     fs.writeFileSync(path.join(root, "antigravity-cli", "history.jsonl"), history === undefined ? "" : `${JSON.stringify({ display: text, timestamp: at + history, conversationId: "x" })}\n`);
-    return typedSince(file, { at, step: 5, ...about });
+    return typedSince(file, { at, step: 5, known: history < 0 ? [String(at + history)] : [], ...about });
   };
   assert.deepEqual([since("Go on", 12, 7, 1000), since("Go on", 10, 7, 100), since("Go on", 12, 7, 1000, { step: undefined })], [true, true, true]);
   assert.deepEqual([since("Go on", 12, 7), since("Go on", 12, 7, undefined, { heard: true }), since("Go on", 12, 7, -60e3, { heard: true })], [false, false, false], "a line that only the transcript has, or an old one again, is the model's");
-  const lines = (...list) => { fs.writeFileSync(path.join(root, "antigravity-cli", "history.jsonl"), list.map(([display, ms, more]) => `${JSON.stringify({ display, timestamp: at + ms, conversationId: "x", ...more })}\n`).join("")); return typedSince(file, { at, step: 5 }); };
+  const lines = (...list) => { fs.writeFileSync(path.join(root, "antigravity-cli", "history.jsonl"), list.map(([display, ms, more]) => `${JSON.stringify({ display, timestamp: at + ms, conversationId: "x", ...more })}\n`).join("")); return typedSince(file, { at, step: 5, known: list.filter(([, ms]) => ms < 0).map(([, ms]) => String(at + ms)) }); };
   since("Look at this: many lines", 12, 7);
   assert.deepEqual([lines(["Look at this: [Pasted text]", 900]), lines(["Look at this: [Pasted text]", -900])], [true, false], "agy can write a paste down in other words");
   // A line that was there counts by no date, also when another agy has sorted and cut the file meanwhile.
@@ -1812,6 +1837,14 @@ test("whether somebody has typed a prompt since a refusal", () => {
     return typedSince(file, { at, step: 5, known, ...about });
   };
   assert.deepEqual([typed("", row("Go on", 900)), typed(row("Go on", 900), ""), typed(row("Yes", 9000), row("Go on", 900)), typed(row("Go on", 900), row("/slash-rc", 950))], [true, false, true, false]);
+  // With another clock, and in any spelling that agy reads: when it ends, it writes them all down in the usual one.
+  assert.deepEqual([typed("", row("Go on", -3600e3)), typed(row("Go on", 3600e3), row("Go on", 900))], [true, true]);
+  for (const odd of ['{"Display":"Go on","Timestamp":T,"ConversationId":"x"}', '{"display":"Go on","timestamp":5,"timestamp":T,"conversationId":"x"}', '{"display":"Work","Display":"Go on","time\u017ftamp":T,"ConversationId":"x"}', '{"display":"Go on","timestamp": T ,"conversationId":"\\u0078"}']) {
+    fs.writeFileSync(all, `${odd.replace("T", at + 900)}\n`);
+    const known = typedAlready(file, at);
+    fs.writeFileSync(all, row("Go on", 900));
+    assert.equal(typedSince(file, { at, step: 5, known }), false, odd);
+  }
   const heard = { heard: true, early: [] };
   assert.deepEqual([typed(row("Go on", -200), "", heard), typed(row("Go on", -4000), "", heard), typed(row("Go on", 500), "", heard), typed(row("Go on", -200), "")], [true, false, false, false]);
   assert.equal(lines(["!echo hi", 900, { type: "shell" }]), false);

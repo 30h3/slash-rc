@@ -106,6 +106,7 @@ export class Session {
       helpers: new Set(), flows: new Set(), // the subagents at work, and the workflows, by the step that began them
       known: new Map(), halted: new Set(), // of a subagent: { name, by }, the conversation that sent for it. And those that were denied something
       hints: [], cards: [], // what to tell the model besides, and the person at the computer
+      sent: 0, // how many messages the phone has sent
       refusal: null, aside: false, // what somebody has refused, until they write again (refusal.mjs), and whether agy has begun this turn by itself since
       thinking: 0, // since when the model is asked, while nothing has come of that
     });
@@ -128,6 +129,7 @@ export class Session {
   begin({ agy, transcriptPath, workspacePaths, cwd = "" }) {
     const dir = workspacePaths?.[0] || cwd;
     Object.assign(this, { agy, transcript: transcriptPath, refusal: this.refusals.get() });
+    if (this.refusal) this.refusal.sent = 0;
     this.share = new Share({ harness: HARNESS, sid: this.sid, cwd: dir, title: path.basename(dir), can: { pictures: true } }, this.handlers, this.line);
     const near = path.join(transcriptPath, "../../steps/");
     this.tail = new Tail(transcriptPath, {
@@ -370,7 +372,7 @@ export class Session {
 
   // about: { whole, heard, early }, see refusal.mjs.
   hold(about) {
-    this.refusal = { at: Date.now(), step: this.log.last, heard: false, ...about, whole: !!(about.whole || this.refusal?.whole) };
+    this.refusal = { at: Date.now(), sent: this.sent, step: this.log.last, heard: false, ...about, whole: !!(about.whole || this.refusal?.whole) };
     this.refusals.put(this.agy, this.transcript, this.refusal);
   }
 
@@ -599,7 +601,7 @@ export class Session {
   message({ id, text, pictures = [] }) {
     this.phoned = Date.now();
     if (!this.away && !this.both && this.atRest) throw new Error("agy waits at the computer");
-    this.mail.push({ id, at: this.phoned, text: told(text, pictures.map((p) => p.path)) });
+    this.mail.push({ id, n: ++this.sent, at: this.phoned, text: told(text, pictures.map((p) => p.path)) });
     if (this.both && this.atRest && (!this.setup || this.resting)) this.ring();
     else if (this.arming) setTimeout(() => { if (this.arming) this.giveBack((m) => m.id === id && !m.sent); }, this.times.ring).unref(); // agy can ask about the bell for as long as nobody is there
   }
@@ -609,7 +611,7 @@ export class Session {
     const mail = this.mail.filter((m) => !m.sent), { hookEventName: name, executionNum } = hook.event;
     if (!mail.length || executionNum >= STOPS) return false;
     this.setup = false;
-    if (this.refusal && mail.some((m) => m.at > this.refusal.at)) { // the person goes on
+    if (this.refusal && mail.some((m) => m.n > this.refusal.sent)) { // the person goes on. By the order, as the clock can have been set
       this.refusal = this.aside = null;
       this.refusals.end();
     }

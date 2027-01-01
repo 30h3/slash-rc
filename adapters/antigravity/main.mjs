@@ -91,7 +91,7 @@ function start(sid) {
 // more. So until a person writes the next prompt, nothing that the phone would be asked about is done here without a yes.
 function refused(event, said, agy) {
   const { conversationId: id, rootConversationId: root = id, hookEventName, toolCall } = event, transcript = String(event.transcriptPath).replace(id, root), refusal = new Refusal(root);
-  if (said?.reason?.startsWith(NOBODY)) refusal.put(agy, transcript, refusal.get() || {});
+  if (said?.reason?.startsWith(NOBODY)) refusal.put(agy, transcript, { at: Date.now(), whole: !!refusal.get()?.whole });
   else if (refusal.holds(transcript) && hookEventName === "PreToolUse" && !["deny", "auto_approve", "force_ask"].includes(said?.decision) && said?.overwrite?.CommandLine !== COMMAND && prompt(toolCall, event)) return unasked(event, agy, REFUSED);
   return said;
 }

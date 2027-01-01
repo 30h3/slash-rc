@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { P, safeId } from "../../lib/paths.mjs";
-import { prompts, typedAlready, typedSince } from "./records.mjs";
+import { lastStep, prompts, typedAlready, typedSince } from "./records.mjs";
 
 export const REFUSED = "You have refused something, so agy asks about this now, until you write the next prompt.";
 
@@ -13,8 +13,9 @@ export class Refusal {
     this.file = path.join(home, "refused", `${safeId(sid)}.json`);
   }
 
-  // Null if there is none. { at, known, step, whole, heard, early }: when it was, what agy's history already had that is dated later, and the last step before it; whether the turn has ended with it, or only a
-  // subagent's; and whether slash-rc has only read of it, a moment later, and the same for when the phone was asked. hook.sh writes the first line alone.
+  // Null if there is none. { at, known, step, whole, heard, early }: when it was, what agy's history had already, and the last step before it; whether the turn
+  // has ended with it, or only a subagent's; and whether slash-rc has only read of it, a moment later, and what that history had when the phone was asked.
+  // hook.sh writes the first line alone.
   get() {
     try {
       const [first, more] = fs.readFileSync(this.file, "utf8").split("\n");
@@ -26,6 +27,7 @@ export class Refusal {
 
   put(agy, transcriptPath, about = {}) {
     about.known = typedAlready(transcriptPath);
+    about.step ??= lastStep(transcriptPath);
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(this.file, `${agy} ${prompts(transcriptPath)}\n${JSON.stringify(about)}\n`);
