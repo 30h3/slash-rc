@@ -26,14 +26,14 @@ s=$?
 [ $s -ne 0 ] && [ $event = PreToolUse ] || exit 0
 # Somebody has killed it, maybe while the phone was asked: that is no yes, and it holds until a person writes the next prompt (main.mjs). Or it
 # isn't there any more, as after an uninstall. Then a refusal holds until something is typed, and nothing else changes.
-mark="$d/refused/$yes.json" id=${in#*'"conversationId":"'} t=${in##*'"transcriptPath":"'}
-id=${id%%'"'*} t=${t%%'"'*}
+mark="$d/refused/$yes.json" t=${in##*'"transcriptPath":"'}
+t=${t%%'"'*}
 was=''
 [ -e "$mark" ] && read -r agy was <"$mark"
-typed=$(grep -c '"source":"USER_EXPLICIT"' "${t%%"$id"*}$yes${t#*"$id"}" 2>/dev/null)
+typed=$(grep -F "\"conversationId\":\"$yes\"" "${t%%/brain/*}/history.jsonl" 2>/dev/null | grep -cv '"type":"slash_command"')
 if [ $s -gt 128 ]; then
   mkdir -p "$d/refused" && echo "$PPID ${typed:-0}" >"$mark"
-elif [ "$was" != "${typed:-0}" ]; then
+elif [ ! "$was" ] || [ "${typed:-0}" -gt "$was" ]; then
   rm -f "$mark"
   exit 0
 fi

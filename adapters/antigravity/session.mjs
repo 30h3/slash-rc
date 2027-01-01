@@ -376,7 +376,7 @@ export class Session {
   // begins again at once, without end, if its model isn't asked. So the model is told, all that it wants to do is refused, and the turn ends with its reply.
   alone() {
     if (!this.refusal) return false;
-    const { whole, began } = this.refusal, now = this.refusal.began = typedNow(this.transcript, this.sid, this.refusal);
+    const { whole, began } = this.refusal, now = this.refusal.began = typedNow(this.transcript, this.refusal);
     return whole && (!now || now === began) && !this.mail.some((m) => !m.sent);
   }
 
@@ -396,7 +396,9 @@ export class Session {
     // The bell is between agy and the person at the computer, who has just typed /slash-rc: agy asks about it there, by its own rules.
     if (this.arming && !agent && e.toolCall.name === "run_command" && e.toolCall.args?.CommandLine?.trim() === COMMAND) {
       Object.assign(this, { arming: "run", bellStep: e.stepIdx });
-      return hook.answer({ overwrite: { CommandLine: COMMAND, IsDaemon: true, WaitMsBeforeAsync: 500, ...(this.boxed ? { BypassSandbox: true } : {}) }, ...(this.boxed ? { decision: "force_ask", reason: OUTSIDE } : {}) }); // a person allows that, also where agy asks about nothing
+      // Outside the sandbox only if agy asks a person about that. The model can have said so by itself, too.
+      const out = this.boxed || !!e.toolCall.args.BypassSandbox, can = out && this.willAsk(this.agy, e.transcriptPath);
+      return hook.answer({ overwrite: { CommandLine: COMMAND, IsDaemon: true, WaitMsBeforeAsync: 500, ...(out ? { BypassSandbox: can } : {}) }, ...(can ? { decision: "force_ask", reason: OUTSIDE } : {}) });
     }
     const asks = prompt(e.toolCall, e), there = !this.away || this.near; // whether agy may ask there itself
     if (!asks || (this.away && this.allowed.has(asks.key))) {

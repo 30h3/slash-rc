@@ -46,39 +46,46 @@ export function oldSkill(transcriptPath) {
   return !!given && given.trim() !== fs.readFileSync(new URL("skill/SKILL.md", import.meta.url), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").trim();
 }
 
-// How often somebody has typed something in the terminal, for hook.sh, which counts them the same way.
+// How many prompts somebody has typed in the terminal in this conversation, for hook.sh, which counts them the same way.
 export function prompts(transcriptPath) {
-  try { return fs.readFileSync(transcriptPath, "utf8").split("\n").filter((l) => l.includes('"source":"USER_EXPLICIT"')).length; } catch { return 0; }
+  const here = `"conversationId":"${sidOf(transcriptPath)}"`;
+  try { return fs.readFileSync(path.join(rootOf(transcriptPath), "history.jsonl"), "utf8").split("\n").filter((l) => l.includes(here) && !l.includes('"type":"slash_command"')).length; } catch { return 0; }
 }
 
 // A text as it can be compared with what agy made of it: agy leaves out nearly all characters that can't be seen, and turns half an emoji into another one.
 const bare = (text) => String(text).replace(/[\p{C}\s\uFFFD]/gu, "");
 
-// What was typed in agy's terminal, in every conversation, and when. agy writes that down at once, also for what has to wait until a turn is over.
+// What was typed in agy's terminal in this conversation, and when. agy writes that down at once, also for what has to wait until a turn is over. Only this
+// shows that somebody has typed something: the transcript is in a folder where the model can write without asking, also from agy's sandbox.
+const sidOf = (transcriptPath) => String(transcriptPath).split(`${path.sep}brain${path.sep}`)[1]?.split(path.sep)[0];
 function history(transcriptPath) {
-  return recent(path.join(rootOf(transcriptPath), "history.jsonl")).filter((l) => typeof l.display === "string" && l.timestamp > 0);
+  const sid = sidOf(transcriptPath);
+  return recent(path.join(rootOf(transcriptPath), "history.jsonl")).filter((l) => typeof l.display === "string" && l.timestamp > 0 && (l.conversationId ?? sid) === sid);
 }
+// The line there that a typed step of the transcript is. Its words can differ, as after a paste: then it is the last prompt.
+const lineOf = (lines, s) => lines.findLast((l) => bare(l.display) === bare(said(s)) && l.timestamp < Date.parse(s.created_at) + 1000) || lines.findLast((l) => l.type !== "slash_command" && !COMMAND.test(l.display));
 const typedHere = (s) => s.type === "USER_INPUT" && s.source === "USER_EXPLICIT";
 
+const HEARD = 5e3; // how much later slash-rc can read of a No or Esc at the computer
 // Whether somebody has typed a prompt in the terminal since a refusal (refusal.mjs). One that was waiting there already doesn't count, and /slash-rc is none.
 export function typedSince(transcriptPath, { at, step = Infinity, heard = false }) {
   let lines;
+  const since = heard ? at - HEARD : at;
   return recent(transcriptPath).some((s) => {
     const written = Date.parse(s.created_at); // to the second
     if (!typedHere(s) || COMMAND.test(said(s)) || !(s.step_index > step || written > at)) return false;
     lines ||= history(transcriptPath);
-    const was = lines.findLast((l) => bare(l.display) === bare(said(s)) && l.timestamp < written + 1000);
-    return heard || !was || was.timestamp > at;
+    return lineOf(lines, s)?.timestamp > since;
   });
 }
 
 // What somebody has typed since a refusal that the turn can be for which begins now: its step, or when it was typed if agy hasn't written it down yet, as when
 // a report goes in together with it. "" if there is nothing, and agy begins this turn by itself. So it does if that is what the last turn was for.
-export function typedNow(transcriptPath, sid, { at, step = Infinity }) {
-  const steps = recent(transcriptPath), last = steps.findLast((s) => !/^(SYSTEM|ERROR)_MESSAGE$/.test(s.type));
-  if (last && typedHere(last) && (last.step_index > step || Date.parse(last.created_at) > at)) return `s${last.step_index}`;
+export function typedNow(transcriptPath, { at, step = Infinity }) {
+  const steps = recent(transcriptPath), last = steps.findLast((s) => !/^(SYSTEM|ERROR)_MESSAGE$/.test(s.type)), lines = history(transcriptPath);
+  if (last && typedHere(last) && lineOf(lines, last) && (last.step_index > step || Date.parse(last.created_at) > at)) return `s${last.step_index}`;
   const known = new Set(steps.filter(typedHere).map((s) => bare(said(s))));
-  return String(history(transcriptPath).findLast((l) => l.timestamp > at && (l.conversationId ?? sid) === sid && !known.has(bare(l.display)))?.timestamp ?? "");
+  return String(lines.findLast((l) => l.timestamp > at && !known.has(bare(l.display)))?.timestamp ?? "");
 }
 
 // What a person has just typed after /slash-rc; null if this is something else, undefined if agy hasn't written it down yet.
@@ -356,7 +363,8 @@ export function prompt({ name, args = {} }, { cwd = "", workspacePaths = [], art
   if (name === "call_mcp_tool") return ask(`${args.ServerName}/${args.ToolName}`, String(args.ToolName), args.Arguments, { server: String(args.ServerName) });
   if (FILE.test(name)) {
     const file = pathOf(args.Path), at = real(file), here = inside(at, project);
-    if (inside(at, [artifactDirectoryPath]) || (here && name === "read_file")) return null; // the first is agy's own folder for plans
+    // The first is agy's own folder for plans. What it keeps about the conversation is in there too, under a name with a dot, and only to read.
+    if ((inside(at, [artifactDirectoryPath]) && (name === "read_file" || !path.relative(real(artifactDirectoryPath), at).startsWith("."))) || (here && name === "read_file")) return null;
     const { ask: a } = ask(here ? `changes to files in ${project.join(", ")}` : "", name, file ? { ...args, Path: file } : args, name === "read_file" ? { reads: file } : {});
     // The rule is for the place where those folders are now. A link can take it later.
     return { ask: a, key: here && [a.rule, ...project.map(real)].join("\n"), at, also: file && file !== args.Path && { overwrite: { Path: file } } };
