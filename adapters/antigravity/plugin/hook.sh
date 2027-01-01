@@ -30,7 +30,7 @@ mark="$d/refused/$yes.json" t=${in##*'"transcriptPath":"'}
 t=${t%%'"'*}
 was=''
 [ -e "$mark" ] && read -r agy was <"$mark"
-typed=$(grep -F "\"conversationId\":\"$yes\"" "${t%%/brain/*}/history.jsonl" 2>/dev/null | grep -cv '"type":"slash_command"')
+typed=$(grep -F "\"conversationId\":\"$yes\"" "${t%%/brain/*}/history.jsonl" 2>/dev/null | grep -cv '"type":"')
 if [ $s -gt 128 ]; then
   mkdir -p "$d/refused" && echo "$PPID ${typed:-0}" >"$mark"
 elif [ ! "$was" ] || [ "${typed:-0}" -gt "$was" ]; then

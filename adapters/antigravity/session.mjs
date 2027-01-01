@@ -28,7 +28,7 @@ import { onBlack } from "../../lib/qr.mjs";
 import { Tail } from "../../lib/tail.mjs";
 import { Bell, COMMAND } from "./bell.mjs";
 import { NOBODY, STILL, asks, inFront, restOf, sandboxed, unasked } from "./unasked.mjs";
-import { Log, PLAIN, answered, isIt, notes, oldSkill, onlyThere, pathOf, prompt, refused, typedNow } from "./records.mjs";
+import { Log, PLAIN, answered, guarded, historySize, isIt, notes, oldSkill, onlyThere, pathOf, prompt, refused, typedNow } from "./records.mjs";
 import { REFUSED, Refusal } from "./refusal.mjs";
 
 const HARNESS = { id: "antigravity", app: "Antigravity", who: "Antigravity", command: "/slash-rc" };
@@ -343,7 +343,8 @@ export class Session {
     if (what.ended) return this.gone(what.ended);
     if (what.began) return this.flows.add(what.began);
     const ours = (e) => e.conversationId === this.sid;
-    if (what !== "typed" && [...this.asks.values()].some((a) => a.phoned && ours(a.hook.event) && (!what.denied || a.hook.event.stepIdx === what.denied))) this.hold({ whole: true, heard: true });
+    const to = what !== "typed" && [...this.asks.values()].filter((a) => a.phoned && ours(a.hook.event) && (!what.denied || a.hook.event.stepIdx === what.denied));
+    if (to.length) this.hold({ whole: true, heard: true, early: Math.max(...to.map((a) => a.early)) });
     if (what.denied) this.closed((e) => ours(e) && e.stepIdx === what.denied, "denied-computer");
     const no = this.arming === "run" && this.boxed && what !== "typed";
     this.setup = this.arming = false;
@@ -367,7 +368,7 @@ export class Session {
 
   // ---- what was refused
 
-  // about: { whole, heard }, see refusal.mjs.
+  // about: { whole, heard, early }, see refusal.mjs.
   hold(about) {
     this.refusal = { at: Date.now(), step: this.log.last, heard: false, ...about, whole: !!(about.whole || this.refusal?.whole) };
     this.refusals.put(this.agy, this.transcript, this.refusal);
@@ -401,13 +402,14 @@ export class Session {
       const out = this.boxed || !!e.toolCall.args.BypassSandbox, can = out && this.willAsk(this.agy, e.transcriptPath);
       return hook.answer({ overwrite: { CommandLine: COMMAND, IsDaemon: true, WaitMsBeforeAsync: 500, ...(out ? { BypassSandbox: can } : {}) }, ...(can ? { decision: "force_ask", reason: OUTSIDE } : {}) });
     }
+    if (guarded(e.toolCall, e)) return hook.answer({ decision: "deny", reason: "Only Antigravity writes there. What it writes down tells whether the user has typed something." });
     const asks = prompt(e.toolCall, e), there = !this.away || this.near; // whether agy may ask there itself
     if (!asks || (this.away && this.allowed.has(asks.key))) {
       hook.answer(asks ? { ...ALLOWED, ...asks.also } : ON);
       return this.expect(e);
     }
     const id = `${e.stepIdx}.${++this.asked}`, { key, also, at, unseen } = asks;
-    const ask = { id, hook, key, also, at, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: 0, phoned: false, prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
+    const ask = { id, hook, key, also, at, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: 0, phoned: false, early: historySize(this.transcript), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
     this.asks.set(id, ask);
     if (there) this.settleDown(ask);
     else this.toPhone(ask);
@@ -725,10 +727,10 @@ export class Session {
     if (this.lasts("unread", this.mail.some((m) => m.sent) && ![...this.asks.values()].some((a) => !a.hook.over))) this.heard("cut");
     this.unseen();
     this.keys();
-    for (const { left, phoned, prompt: { agent }, hook: { event } } of this.asks.values()) {
+    for (const { left, phoned, early, prompt: { agent }, hook: { event } } of this.asks.values()) {
       const how = left && agent && refused(event);
       if (!how) continue;
-      if (how === "denied-computer" && phoned) this.hold({ heard: true });
+      if (how === "denied-computer" && phoned) this.hold({ heard: true, early });
       this.closed((e) => e === event, how);
       this.gone(event.conversationId);
       this.settle();

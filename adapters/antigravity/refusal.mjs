@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { P, safeId } from "../../lib/paths.mjs";
-import { prompts, typedSince } from "./records.mjs";
+import { historySize, prompts, typedSince } from "./records.mjs";
 
 export const REFUSED = "You have refused something, so agy asks about this now, until you write the next prompt.";
 
@@ -13,18 +13,19 @@ export class Refusal {
     this.file = path.join(home, "refused", `${safeId(sid)}.json`);
   }
 
-  // Null if there is none. { at, step, whole, heard }: when it was, and the last step before it; whether the turn has ended with it, or only a
-  // subagent's; and whether slash-rc has only read of it, a moment later. hook.sh writes the first line alone.
+  // Null if there is none. { at, from, step, whole, heard, early }: when it was, how long agy's history of what was typed was then, and the last step before it; whether the turn has ended with it, or only a
+  // subagent's; and whether slash-rc has only read of it, a moment later, and how long that history was when the phone was asked. hook.sh writes the first line alone.
   get() {
     try {
-      const [, more] = fs.readFileSync(this.file, "utf8").split("\n");
-      return { at: fs.statSync(this.file).mtimeMs, ...(more ? JSON.parse(more) : {}) };
+      const [first, more] = fs.readFileSync(this.file, "utf8").split("\n");
+      return { at: fs.statSync(this.file).mtimeMs, count: Number(first.split(" ")[1]) || 0, ...(more ? JSON.parse(more) : {}) };
     } catch {
       return null;
     }
   }
 
   put(agy, transcriptPath, about = {}) {
+    about.from = historySize(transcriptPath);
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(this.file, `${agy} ${prompts(transcriptPath)}\n${JSON.stringify(about)}\n`);
