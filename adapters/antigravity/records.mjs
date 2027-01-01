@@ -35,6 +35,12 @@ function recent(file) {
   }
 }
 
+// Whether agy gives its model another text for /slash-rc than the one here now. It reads that when it starts, and writes down what the model gets.
+export function oldSkill(transcriptPath) {
+  const given = /\nHere are its contents:\n([\s\S]*?)<\/SKILL>/.exec(recent(transcriptPath).findLast((s) => s.type === "USER_INPUT" && COMMAND.test(said(s)))?.content)?.[1];
+  return !!given && given.trim() !== fs.readFileSync(new URL("skill/SKILL.md", import.meta.url), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").trim();
+}
+
 // How often somebody has typed something in the terminal, for hook.sh, which counts them the same way.
 export function prompts(transcriptPath) {
   try { return fs.readFileSync(transcriptPath, "utf8").split("\n").filter((l) => l.includes('"source":"USER_EXPLICIT"')).length; } catch { return 0; }

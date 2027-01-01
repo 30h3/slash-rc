@@ -118,13 +118,13 @@ claude plugin marketplace update slash-rc && claude plugin update slash-rc@slash
 
 Then start Claude Code again, or type `/reload-plugins` in a session that is open, and after that `/slash-rc` once: that replaces the
 running daemon. Without the first step, an open session goes on with the version it began with, and nothing says so. After `git pull` in a
-clone, `/slash-rc` alone does it, except in Antigravity: there, `/slash-rc off` comes first, or a new start. Phones stay paired and shared sessions stay shared; an open app offers to load the new version.
+clone, `/slash-rc` alone does it, except in Antigravity: there, `/slash-rc off` comes first, and an agy that was started with 0.5 or before has to be started again. Phones stay paired and shared sessions stay shared; an open app offers to load the new version.
 
 A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
 
 *From 0.5.1*: phones stay paired and shared sessions stay shared. Nobody else sees anything until you connect with them, let in their phone and share a session.
 In Claude Code, `/reload-plugins` or a new start comes before `/slash-rc`: the model and commands from the phone need a part that Claude Code loads then, and
-2.1.287 or later for the model. In Antigravity, `/slash-rc off` and `/slash-rc`, or a new start. From then on the terminal and the phone work at the same time there, and
+2.1.287 or later for the model. In Antigravity, a new start of agy: `/exit`, the command that it prints, and `/slash-rc`. `/slash-rc off` and `/slash-rc` isn't enough there, because agy keeps the text of `/slash-rc` from its start, and 0.5's told the model not to run anything. From then on the terminal and the phone work at the same time there, and
 agy asks once whether `bell.sh`, a small script of slash-rc's, may run. Whoever runs the servers updates them first, in this order: the account
 service with its migration, and the two rules in front of it ([accounts](accounts.md)); the push service, before an iPhone app that can be somebody else's guest; the relay; the app. Computers
 and phones that still have 0.5 go on with the new servers.

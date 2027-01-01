@@ -68,6 +68,7 @@ export class Agy {
 
   // Runs a hook. Null if Esc ended it.
   hook(hookEventName, more = {}, of = {}) {
+    if (hookEventName === "Stop" && more.fullyIdle) this.behind.delete(of.conversationId);
     const event = {
       artifactDirectoryPath: path.join(this.dir, "antigravity-cli", "brain", this.sid), conversationId: this.sid, cwd: this.dir, hookEventName, lastUserInput: this.words, modelName: "scripted",
       rootConversationId: this.sid, transcriptPath: this.file, workspacePaths: [this.dir], ...more, ...of,
@@ -81,7 +82,9 @@ export class Agy {
 
   // What was typed. A report that is waiting goes in together with it, and only after the first hook.
   type(text) {
-    this.after = [...this.news.splice(0), typed(text)];
+    const entry = typed(text);
+    if (this.skill && text.startsWith("/slash-rc")) entry.content = entry.content.replace(/\n<\/ADDITIONAL_METADATA>|$/, (end) => `\n/slash-rc is a [Slash Command]:\n<SKILL>The path to the skill file is:\n/x/SKILL.md\nHere are its contents:\n${this.skill.trim()}</SKILL>${end}`);
+    this.after = [...this.news.splice(0), entry];
     if (this.after.length === 1) { this.write(this.after[0]); this.after = null; }
     return this.run();
   }
@@ -95,7 +98,11 @@ export class Agy {
   run() {
     const turn = { over: false };
     this.loop = turn;
-    return turn.done = this.steps(turn).catch((e) => { if (e !== turn) throw e; }).then(() => { if (this.loop === turn) this.loop = null; });
+    return turn.done = this.steps(turn).catch((e) => { if (e !== turn) throw e; }).then(() => {
+      if (this.loop !== turn) return;
+      this.loop = null;
+      if (this.news.length && !turn.over) this.run(); // it came just at the end
+    });
   }
 
   async steps(turn) {
@@ -173,6 +180,8 @@ export class Agy {
     await c.until;
     if (turn.over) return this.write(canceled(), at);
     if (c.task && !c.args.IsDaemon) this.behind.add(at);
+    if (c.name === "invoke_subagent") for (const [, id] of c.out.matchAll(/"conversationId": *"([\w-]+)"/g)) this.behind.add(id);
+    if (/^kill/.test(c.args.Action)) this.behind.clear();
     if (c.task) return this.write(background(`${this.sid}/task-${at}`, c.args.CommandLine ?? c.args.Description), at);
     this.write(result(c.out, { ...(c.name === "run_command" ? { exit_code: Number(/code (\d+)/.exec(c.out)[1]) } : {}), ...(c.media ? media(...c.media) : {}) }), at);
     await this.hook("PostToolUse", { stepIdx: at, toolCall, error: "", result: c.out });
