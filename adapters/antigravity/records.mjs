@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { pathNotes } from "../../lib/pathnotes.mjs";
 import { clipped } from "../../lib/pictures.mjs";
 import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
+import { rootOf } from "./unasked.mjs";
 
 const MOST = 3e6; // bytes of one prompt
 const RECORDS = 500; // the most the daemon keeps
@@ -18,6 +19,10 @@ const iso = (ms = Date.now()) => new Date(ms || 0).toISOString();
 
 // What a person typed, or a hook said for them, without what agy adds for the model.
 const said = ({ content = "" }) => (/<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>(?=\n<|\n?$)/.exec(content)?.[1] ?? content).trim();
+
+// A message from a phone, without what agy leaves out of it. And whether a line of agy's is this one: its words can have agy's own marks in them.
+const seen = (text) => text.replace(/\r\n?/g, "\n").replace(/(?![\t\n])\p{Cc}/gu, "").trim();
+export const isIt = (content, text) => bare(content).startsWith(bare(`<USER_REQUEST>${text}</USER_REQUEST>`));
 
 const COMMAND = /^\/slash-rc(?:\s+([\s\S]*))?$/;
 
@@ -46,8 +51,35 @@ export function prompts(transcriptPath) {
   try { return fs.readFileSync(transcriptPath, "utf8").split("\n").filter((l) => l.includes('"source":"USER_EXPLICIT"')).length; } catch { return 0; }
 }
 
-// Whether somebody has typed a prompt in the terminal since then. agy writes down when, to the second.
-export const writtenSince = (transcriptPath, ms) => recent(transcriptPath).some((s) => s.type === "USER_INPUT" && s.source === "USER_EXPLICIT" && Date.parse(s.created_at) > ms && !COMMAND.test(said(s)));
+// A text as it can be compared with what agy made of it: agy leaves out nearly all characters that can't be seen, and turns half an emoji into another one.
+const bare = (text) => String(text).replace(/[\p{C}\s\uFFFD]/gu, "");
+
+// What was typed in agy's terminal, in every conversation, and when. agy writes that down at once, also for what has to wait until a turn is over.
+function history(transcriptPath) {
+  return recent(path.join(rootOf(transcriptPath), "history.jsonl")).filter((l) => typeof l.display === "string" && l.timestamp > 0);
+}
+const typedHere = (s) => s.type === "USER_INPUT" && s.source === "USER_EXPLICIT";
+
+// Whether somebody has typed a prompt in the terminal since a refusal (refusal.mjs). One that was waiting there already doesn't count, and /slash-rc is none.
+export function typedSince(transcriptPath, { at, step = Infinity, heard = false }) {
+  let lines;
+  return recent(transcriptPath).some((s) => {
+    const written = Date.parse(s.created_at); // to the second
+    if (!typedHere(s) || COMMAND.test(said(s)) || !(s.step_index > step || written > at)) return false;
+    lines ||= history(transcriptPath);
+    const was = lines.findLast((l) => bare(l.display) === bare(said(s)) && l.timestamp < written + 1000);
+    return heard || !was || was.timestamp > at;
+  });
+}
+
+// What somebody has typed since a refusal that the turn can be for which begins now: its step, or when it was typed if agy hasn't written it down yet, as when
+// a report goes in together with it. "" if there is nothing, and agy begins this turn by itself. So it does if that is what the last turn was for.
+export function typedNow(transcriptPath, sid, { at, step = Infinity }) {
+  const steps = recent(transcriptPath), last = steps.findLast((s) => !/^(SYSTEM|ERROR)_MESSAGE$/.test(s.type));
+  if (last && typedHere(last) && (last.step_index > step || Date.parse(last.created_at) > at)) return `s${last.step_index}`;
+  const known = new Set(steps.filter(typedHere).map((s) => bare(said(s))));
+  return String(history(transcriptPath).findLast((l) => l.timestamp > at && (l.conversationId ?? sid) === sid && !known.has(bare(l.display)))?.timestamp ?? "");
+}
 
 // What a person has just typed after /slash-rc; null if this is something else, undefined if agy hasn't written it down yet.
 //
@@ -113,10 +145,10 @@ function call(n, { name, args = {} }, state, out, ts) {
 // The records of one conversation, as its transcript grows. A line is a step, with a number, and a call's result is a step of its own: as
 // many after the reply as the call is in it. After a rewind in the terminal, the numbers go on from where it went back to.
 export class Log {
-  // put(record): one is new, or different now. heard(what): what else there is, see session.mjs. sentBy(text): the id of the message from
-  // a phone that this is. near: the folder of its steps.
+  // put(record): one is new, or different now. heard(what): what else there is, see session.mjs. sentBy(content): the message from a phone that
+  // this is, { id, text }. near: the folder of its steps.
   constructor(put, heard, sentBy, near) {
-    Object.assign(this, { tell: put, heard, sentBy, near, recs: new Map(), calls: new Map(), behind: new Map(), notes: 0, last: -1, open: false, answered: false, waiting: null });
+    Object.assign(this, { tell: put, heard, sentBy, near, recs: new Map(), calls: new Map(), behind: new Map(), notes: 0, last: -1, open: false, answered: false, waiting: null, loose: [] }); // loose: the records of messages from a phone that nobody knew, see `claim`
   }
 
   put(rec) {
@@ -142,7 +174,7 @@ export class Log {
   }
 
   input(s, n, ts) {
-    const text = said(s), here = s.source === "USER_EXPLICIT", command = here && COMMAND.test(text), msg = here ? "" : this.sentBy(text), pictures = shots(s, this.near);
+    const here = s.source === "USER_EXPLICIT", sent = here ? null : this.sentBy(String(s.content)), text = sent ? seen(sent.text) : said(s), command = here && COMMAND.test(text), msg = sent?.id, pictures = shots(s, this.near);
     if (n <= this.last) this.rewind(n);
     if (here) this.heard("typed");
     if (this.answered) this.end();
@@ -150,8 +182,17 @@ export class Log {
       if (!command) this.open = true;
       this.answered = false;
       this.put({ kind: "user", id: `s${n}`, text: clipped(text, cut), ...(pictures.length ? { pictures } : {}), via: here ? "terminal" : "phone", ...(msg ? { msg } : {}), ...(command ? { command } : {}), ts });
+      if (!here && !msg) this.loose.push(`s${n}`);
     };
     if (!here || !this.open) this.settle();
+  }
+
+  // agy has read this message, and wrote it down in words that it can't be told by: it is the first one that nobody knew. False if there is none.
+  claim({ id, text }) {
+    this.settle();
+    const rec = this.recs.get(this.loose.shift());
+    if (rec) this.put({ ...rec, text: clipped(seen(text), cut), msg: id });
+    return !!rec;
   }
 
   // Something typed while a turn seems to be running went into it, as "send immediately" does, or else the turn was cut short before agy

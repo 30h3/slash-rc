@@ -44,10 +44,21 @@ export function asks(agy, transcriptPath) {
   }
 }
 
+// Whether agy runs its model's commands in its sandbox: by how it was started, or by its settings. In there, a command can't read slash-rc's folder or reach agy.
+export function sandboxed(agy, transcriptPath) {
+  try {
+    if (/\s--?sandbox(?!=false)(=|\s|$)/.test(execFileSync("ps", ["-ww", "-o", "args=", "-p", String(agy)], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }))) return true;
+    return JSON.parse(fs.readFileSync(path.join(rootOf(transcriptPath), "settings.json"), "utf8")).enableTerminalSandbox === true;
+  } catch {
+    return false;
+  }
+}
+
 // The answer to agy then. A question is never done without asking, and agy would first ask whether it may ask.
-export function unasked({ transcriptPath, toolCall }, agy) {
+// why: what agy says with its prompt.
+export function unasked({ transcriptPath, toolCall }, agy, why = "Your phone was asked about this, and nobody has answered there.") {
   if (toolCall.name === "ask_question") return {};
-  if (asks(agy, transcriptPath)) return { decision: "force_ask", reason: "Your phone was asked about this, and nobody has answered there." };
+  if (asks(agy, transcriptPath)) return { decision: "force_ask", reason: why };
   return { decision: "deny", reason: `${NOBODY} Antigravity can't ask in the terminal, because its tool permission is always-proceed or can't be told. So this wasn't done, and nothing like it is until the user writes the next prompt. Tell them.` };
 }
 

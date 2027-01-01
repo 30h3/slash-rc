@@ -13,8 +13,9 @@ import { forCompanion } from "../../lib/local.mjs";
 import { P, ensureHome, safeId } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { outdated } from "../../lib/proof.mjs";
-import { Bell } from "./bell.mjs";
-import { PLAIN, prompt, prompts, typed, writtenSince } from "./records.mjs";
+import { Bell, COMMAND } from "./bell.mjs";
+import { PLAIN, prompt, typed } from "./records.mjs";
+import { REFUSED, Refusal } from "./refusal.mjs";
 import { Session } from "./session.mjs";
 import { NOBODY, atRest, unasked } from "./unasked.mjs";
 
@@ -86,19 +87,12 @@ function start(sid) {
   spawn(process.execPath, [process.argv[1], "adapter", "antigravity", "follow", sid, String(signMs)], { detached: true, cwd: P.home, stdio: "ignore", env: forCompanion() }).unref();
 }
 
-// A call was refused because nobody had allowed it, and agy can't ask. The model could try it again, itself or by a subagent, when the process
-// beside agy is gone or takes no part any more. So a file says it, for hook.sh as well, and until a person writes the next prompt nothing is
-// done that the phone would be asked about, except what it allows.
+// Something was refused (refusal.mjs). The model could try it again, itself or by a subagent, when the process beside agy is gone or takes no part any
+// more. So until a person writes the next prompt, nothing that the phone would be asked about is done here without a yes.
 function refused(event, said, agy) {
-  const { conversationId: id, rootConversationId: root = id, hookEventName, toolCall } = event, file = path.join(P.home, "refused", `${safeId(root)}.json`), transcript = String(event.transcriptPath).replace(id, root);
-  if (said?.reason?.startsWith(NOBODY)) {
-    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${agy} ${prompts(transcript)}\n`); } catch { /* this one is refused all the same */ }
-    return said;
-  }
-  const at = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
-  if (!at) return said;
-  if (said?.injectSteps?.some((s) => s.userMessage) || writtenSince(transcript, at)) fs.rmSync(file, { force: true });
-  else if (hookEventName === "PreToolUse" && toolCall.name !== "ask_question" && !["deny", "auto_approve"].includes(said?.decision) && prompt(toolCall, event)) return { decision: "deny", reason: `${NOBODY} Nothing like it is done until the user writes the next prompt. Tell them.` };
+  const { conversationId: id, rootConversationId: root = id, hookEventName, toolCall } = event, transcript = String(event.transcriptPath).replace(id, root), refusal = new Refusal(root);
+  if (said?.reason?.startsWith(NOBODY)) refusal.put(agy, transcript, refusal.get() || {});
+  else if (refusal.holds(transcript) && hookEventName === "PreToolUse" && !["deny", "auto_approve", "force_ask"].includes(said?.decision) && said?.overwrite?.CommandLine !== COMMAND && prompt(toolCall, event)) return unasked(event, agy, REFUSED);
   return said;
 }
 

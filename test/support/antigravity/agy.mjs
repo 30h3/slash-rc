@@ -45,7 +45,7 @@ export const NO_PROMPT = /^(ask_question|invoke_subagent|manage_subagents|schedu
 export class Agy {
   // hooks: { run(event), drop(event) }: run one and give back what it answers, or end it as Esc does.
   constructor(dir, sid, hooks) {
-    Object.assign(this, { dir, sid, hooks, model: [], step: 0, ids: 0, words: "", waiting: new Set(), prompts: [], unasked: false, honest: true, news: [], loop: null, screen: [], after: null, behind: new Set() });
+    Object.assign(this, { dir, sid, hooks, model: [], step: 0, ids: 0, words: "", waiting: new Set(), prompts: [], unasked: false, honest: true, news: [], loop: null, screen: [], after: null, behind: new Set(), again: 0 });
     this.file = path.join(dir, "antigravity-cli", "brain", sid, ".system_generated", "logs", "transcript_full.jsonl");
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(this.file, "");
@@ -83,6 +83,7 @@ export class Agy {
   // What was typed. A report that is waiting goes in together with it, and only after the first hook.
   type(text) {
     const entry = typed(text);
+    fs.appendFileSync(path.join(this.dir, "antigravity-cli", "history.jsonl"), `${JSON.stringify({ display: text, timestamp: Date.now(), workspace: this.dir, conversationId: this.sid })}\n`);
     if (this.skill && text.startsWith("/slash-rc")) entry.content = entry.content.replace(/\n<\/ADDITIONAL_METADATA>|$/, (end) => `\n/slash-rc is a [Slash Command]:\n<SKILL>The path to the skill file is:\n/x/SKILL.md\nHere are its contents:\n${this.skill.trim()}</SKILL>${end}`);
     this.after = [...this.news.splice(0), entry];
     if (this.after.length === 1) { this.write(this.after[0]); this.after = null; }
@@ -113,7 +114,11 @@ export class Agy {
       const pre = await this.hook("PreInvocation", { invocationNum, initialNumSteps: this.step });
       now();
       this.inject(pre);
-      for (const entry of [...(this.after || []), ...this.news.splice(0)]) this.write(entry);
+      if (pre.terminationBehavior === "terminate" && this.news.length && !this.after) { // its report isn't in the conversation then, and it begins again with that, without end
+        if (++this.again > 20) throw new Error("agy goes round in circles");
+      } else this.again = 0;
+      if (pre.terminationBehavior !== "terminate") for (const entry of [...(this.after || []), ...this.news.splice(0)]) this.write(entry);
+      if (pre.terminationBehavior === "terminate") for (const entry of this.after || []) this.write(entry);
       this.after = null;
       if (pre.terminationBehavior === "terminate") why = "TERMINAL_CUSTOM_HOOK";
       else {
@@ -154,7 +159,7 @@ export class Agy {
 
   inject({ injectSteps = [] }) {
     for (const { userMessage, systemMessage, errorMessage } of injectSteps) {
-      if (userMessage !== undefined) this.write(sent(userMessage));
+      if (userMessage !== undefined) this.write(sent(userMessage.replace(/\r\n?/g, "\n").replace(/(?![\t\n])\p{Cc}|\p{Cf}/gu, "").toWellFormed().trim()));
       else if (systemMessage) this.write({ ...system(`The following system message was injected by a PreInvocation hook:\n${systemMessage.systemMessage}`), source: "SYSTEM_SDK" });
       else { this.write(shown(errorMessage.userMessage)); this.screen.push(errorMessage.userMessage); }
     }
