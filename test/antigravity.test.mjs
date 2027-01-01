@@ -1375,7 +1375,7 @@ test("the whole way from agy's hooks to a phone and back, and nothing left runni
   assert.deepEqual(p.records().filter((r) => r.kind !== "ask").slice(-4).map(line), ["user: Test it", "tool: run_command done, fine", "assistant: Fine.", "turn: over"]);
   await until(() => !agy.loop, "agy to be at its prompt");
   agy.type("/slash-rc");
-  await until(() => agy.screen.length === 2 && p.records().at(-1).command, "the phone to have it again");
+  await until(() => agy.screen.length === 2 && p.records().findLast((r) => r.kind === "user").command, "the phone to have it again");
 
   // A command of the model's may reach the socket of the process beside agy, but can't write in slash-rc's folder.
   const at = path.join(state, `${sid.slice(0, 8)}.agy`), used = prove(at), left = [prove(at), fs.readdirSync(path.join(state, "proof"))].flat();
