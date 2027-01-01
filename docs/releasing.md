@@ -91,7 +91,7 @@ node deploy/isolation/run.mjs lab --dual-stack
 Everything after this line reaches the outside world, and is for whoever owns the domain, the registry and the cluster to decide:
 
 1. **Push** the commit with a tag for this version; the versions before have theirs, to go back to. It has to be on `main`: the install lines take what is there.
-   `git tag v0.6.0 && git push origin main v0.6.0`.
+   `git tag v0.6.1 && git push origin main v0.6.1`.
    Before the first tag, have GitHub refuse to move or delete one, also for you: **Settings > Rules > Rulesets**, a tag ruleset for `v*` with
    *Restrict updates* and *Restrict deletions*. An install line names a tag, so whoever could move it could change what people install.
 2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1. Its privacy page
