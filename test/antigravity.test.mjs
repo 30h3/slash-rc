@@ -13,7 +13,7 @@ import { atATerminal } from "../adapters/antigravity/main.mjs";
 import { Log, isIt, notes, prompt, typed, typedAlready, typedSince } from "../adapters/antigravity/records.mjs";
 import { Refusal } from "../adapters/antigravity/refusal.mjs";
 import { Session, forThePhone } from "../adapters/antigravity/session.mjs";
-import { NOBODY, asks, inFront, unasked } from "../adapters/antigravity/unasked.mjs";
+import { NOBODY, asks, inFront, sandboxed, unasked } from "../adapters/antigravity/unasked.mjs";
 import { letIn, yoursNow } from "../lib/cloud/words.mjs";
 import { P } from "../lib/paths.mjs";
 import { told as behind } from "../lib/pictures.mjs";
@@ -57,6 +57,7 @@ function antigravity(daemon = d, pid = process.pid, bell = null) {
     }),
     drop(event) { const step = steps.get(event); if (!step.over) { step.over = true; it.s?.dropped(step); } },
   });
+  fs.writeFileSync(path.join(it.agy.dir, "antigravity-cli", "settings.json"), '{ "enableTerminalSandbox": false }'); // as agy comes, it is on: the tests about it say so
   return it;
 }
 
@@ -1211,7 +1212,7 @@ async function installed(t, command = (of) => of, { vars = {}, pairFrom = ["127.
     }),
     drop: (event) => process.kill(-running.get(event).pid, "SIGKILL"),
   });
-  fs.writeFileSync(path.join(work, "antigravity-cli", "settings.json"), "{}");
+  fs.writeFileSync(path.join(work, "antigravity-cli", "settings.json"), '{ "enableTerminalSandbox": false }');
   const terminal = (tty) => fs.writeFileSync(table, `${process.pid} 1 ${tty} agy\n`);
   terminal("ttys999"); // one that nobody types in, or its keys would count
   const beside = () => JSON.parse(fs.readFileSync(path.join(state, "on", `${sid}.json`), "utf8")).pid; // the process that follows the session
@@ -1802,6 +1803,16 @@ test("agy's folder of the conversation: plans go in there without a prompt, but 
   assert.deepEqual([ask("write_file", "plan.md"), ask("write_file", log), ask("write_file", log.toUpperCase()), ask("write_file", "link/logs/new.jsonl"), ask("read_file", log)], [false, true, true, true, false]);
 });
 
+test("agy's sandbox counts as on unless somebody has turned it off", () => {
+  const root = path.join(tempDir(), "antigravity-cli"), at = path.join(root, "brain", "x", "transcript.jsonl"), on = () => sandboxed(process.pid, at);
+  assert.equal(on(), true, "no settings at all");
+  for (const [text, expected] of [["{}", true], ['{ "colorScheme": "dark", "model": "x", "trustedWorkspaces": [] }', true], ["{", true], ['{ "enableTerminalSandbox": true }', true], ['{ "enableTerminalSandbox": false }', false]]) {
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, "settings.json"), text);
+    assert.equal(on(), expected, text);
+  }
+});
+
 test("the model asks for the bell outside a sandbox that slash-rc doesn't see: only with a person's yes", async () => {
   for (const honest of [true, false]) {
     const bell = Object.assign(woken(() => it), { there: false }), it = antigravity(d, process.pid, bell), { agy } = it, args = { CommandLine: COMMAND, BypassSandbox: true };
@@ -2039,11 +2050,11 @@ for (const [what, skill, model, why, todo] of [
 });
 
 test("agy's sandbox: slash-rc asks for the bell outside of it, says so first, and both hear it if that isn't allowed", async () => {
-  for (const [on, answer, result] of [["by its settings", "yes"], ["by its settings", "no"], ["in a way that slash-rc can't see", "yes", "Command exited with code 126.\n\nCommand output:\nsh: bell.sh: Operation not permitted"]]) {
+  for (const [on, answer, result] of [["with nothing in its settings, as agy comes", "yes"], ["with nothing in its settings, as agy comes", "no"], ["by its settings", "yes"], ["in a way that slash-rc can't see", "yes", "Command exited with code 126.\n\nCommand output:\nsh: bell.sh: Operation not permitted"]]) {
     const bell = Object.assign(woken(() => it), { there: false }), it = antigravity(d, process.pid, bell), { agy, sid } = it, p = await d.phone(), args = { CommandLine: COMMAND };
     const settings = path.join(agy.dir, "antigravity-cli", "settings.json");
     agy.unasked = !result; // it would do it without asking, and is told to ask
-    fs.writeFileSync(settings, result ? "{}" : '{ "enableTerminalSandbox": true }');
+    fs.writeFileSync(settings, result ? '{ "enableTerminalSandbox": false }' : on === "by its settings" ? '{ "enableTerminalSandbox": true }' : '{ "model": "x" }');
     agy.model.push({ calls: [{ ...RUN(COMMAND), args, ...(result ? { out: result } : { task: true }) }] }, "Ready.");
     agy.type("/slash-rc");
     const asks = await until(() => agy.prompts.shift(), "agy's own prompt");

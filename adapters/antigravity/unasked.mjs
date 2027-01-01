@@ -44,13 +44,15 @@ export function asks(agy, transcriptPath) {
   }
 }
 
-// Whether agy runs its model's commands in its sandbox: by how it was started, or by its settings. In there, a command can't read slash-rc's folder or reach agy.
+// Whether agy runs its model's commands in its sandbox. It does unless somebody has turned that off: with nothing in its settings, 1.6.6 does. In there, a command
+// can't read slash-rc's folder or reach agy. So what can't be told counts as yes: outside, the bell works either way, and agy asks the person about that.
 export function sandboxed(agy, transcriptPath) {
   try {
-    if (/\s--?sandbox(?!=false)(=|\s|$)/.test(execFileSync("ps", ["-ww", "-o", "args=", "-p", String(agy)], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }))) return true;
-    return JSON.parse(fs.readFileSync(path.join(rootOf(transcriptPath), "settings.json"), "utf8")).enableTerminalSandbox === true;
+    const said = /\s--?sandbox(?:=(\S*))?(?=\s|$)/.exec(execFileSync("ps", ["-ww", "-o", "args=", "-p", String(agy)], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }));
+    if (said) return !/^(false|f|0)$/i.test(said[1] ?? "");
+    return JSON.parse(fs.readFileSync(path.join(rootOf(transcriptPath), "settings.json"), "utf8")).enableTerminalSandbox !== false;
   } catch {
-    return false;
+    return true;
   }
 }
 
