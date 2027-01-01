@@ -1,6 +1,5 @@
 // What agy writes down of a conversation (the transcript, whose path every hook is given), and what its model wants to do, in the words of
 // docs/harness.md.
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -48,6 +47,9 @@ export function oldSkill(transcriptPath) {
   return !!given && given.trim() !== fs.readFileSync(new URL("skill/SKILL.md", import.meta.url), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").trim();
 }
 
+// The last step that is in a transcript.
+export const lastStep = (transcriptPath) => recent(transcriptPath).at(-1)?.step_index;
+
 // How many prompts somebody has typed in the terminal in this conversation, for hook.sh, which counts them the same way.
 export function prompts(transcriptPath) {
   const here = `"conversationId":"${sidOf(transcriptPath)}"`; // what was typed after a / or a ! has a type
@@ -65,21 +67,23 @@ function history(transcriptPath) {
   const sid = sidOf(transcriptPath);
   let text = "";
   try { text = fs.readFileSync(historyOf(transcriptPath), "utf8"); } catch { /* nobody has typed anything, or an older agy */ }
-  return lines(text).filter((l) => typeof l?.display === "string" && l.timestamp > 0 && l.conversationId === sid && l.type !== "shell");
+  return lines(text).filter((l) => typeof l?.display === "string" && Number.isSafeInteger(l.timestamp) && l.timestamp >= 1e9 && l.conversationId === sid && l.type !== "shell");
 }
-const nameOf = ({ timestamp, display }) => crypto.createHash("sha256").update(JSON.stringify([timestamp, display])).digest("hex");
+// What agy's history has already: every number in it that can be a time. A line whose time was there isn't new, whatever else it says. In some modes the model can
+// write in there as well, with any date, and in ways that only agy reads, such as "Display" for "display". An agy that ends, also another one, writes them all
+// down as its own, sorts the file by date and cuts it down to 2000 lines. So neither the place of a line nor how it looks says anything.
+export function typedAlready(transcriptPath) {
+  try { return [...new Set(fs.readFileSync(historyOf(transcriptPath), "utf8").match(/\d{9,}/g))]; } catch { return []; }
+}
 
-// Which lines are there already that are dated from now on, or a moment ago. In some modes the model can write in there as well, and give a line any date. Where
-// it stands says nothing: an agy that ends, also another one, sorts that file by date and cuts it down to 2000 lines.
-const HEARD = 2e3;
-export const typedAlready = (transcriptPath, now = Date.now()) => history(transcriptPath).filter((l) => l.timestamp > now - HEARD).map(nameOf);
-
-// Says of a line whether it came after a refusal (refusal.mjs): it is dated later, and wasn't there yet.
+// Says of a line whether it came after a refusal (refusal.mjs): it wasn't there yet. The clock can have been set since, so that isn't asked.
 // slash-rc hears a moment later of a No or Esc at the computer. Then a line from that moment counts too, if it wasn't there when the phone was asked.
 // Of a refusal that hook.sh has written down, only the number of prompts is known.
+const HEARD = 2e3;
 function lateFor({ at, known, count = 0, heard, early = known }, transcriptPath) {
-  if (!Array.isArray(known)) { const more = prompts(transcriptPath) > count; return (l) => more && l.timestamp > at; }
-  return (l) => (l.timestamp > at ? !known.includes(nameOf(l)) : !!heard && l.timestamp > at - HEARD && !early.includes(nameOf(l)));
+  if (!Array.isArray(known)) { const more = prompts(transcriptPath) > count; return () => more; }
+  const then = new Set(known), before = new Set(early), time = (l) => String(l.timestamp);
+  return (l) => !then.has(time(l)) || (!!heard && l.timestamp > at - HEARD && l.timestamp <= at && !before.has(time(l)));
 }
 // The line there that a typed step of the transcript is. Its words can differ, as after a paste: then it is the last prompt since.
 const lineOf = (all, s, late) => all.findLast((l) => bare(l.display) === bare(said(s)) && l.timestamp < Date.parse(s.created_at) + 1000) || all.findLast((l) => late(l) && !l.type && !COMMAND.test(l.display));
@@ -96,8 +100,8 @@ export function typedSince(transcriptPath, about) {
 
 // The last typed line since a refusal, if only the transcript has it: its step, or "". Then either agy's history isn't where it was, or the model made it up.
 export function onlyThere(transcriptPath, about) {
-  const own = history(transcriptPath), late = lateFor(about, transcriptPath);
-  return recent(transcriptPath).findLast((s) => sinceThen(s, about) && !COMMAND.test(said(s)) && !late(lineOf(own, s, late) || { timestamp: 0, display: "" }))?.step_index ?? "";
+  const own = history(transcriptPath), late = lateFor(about, transcriptPath), came = (s) => { const l = lineOf(own, s, late); return !!l && late(l); };
+  return recent(transcriptPath).findLast((s) => sinceThen(s, about) && !COMMAND.test(said(s)) && !came(s))?.step_index ?? "";
 }
 
 // What somebody has typed since a refusal that the turn can be for which begins now: its step, or when it was typed if agy hasn't written it down yet, as when

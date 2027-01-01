@@ -60,7 +60,7 @@ export class Agy {
   }
 
   write(entry, at = this.step) {
-    entry.created_at = `${new Date().toISOString().slice(0, 19)}Z`;
+    entry.created_at = `${new Date(Date.now()).toISOString().slice(0, 19)}Z`;
     if (at === this.step) this.step++;
     if (entry.type === "USER_INPUT") this.words = /<USER_REQUEST>\n([\s\S]*)\n<\/USER_REQUEST>/.exec(entry.content)[1];
     fs.appendFileSync(this.file, `${JSON.stringify({ step_index: at, ...entry })}\n`);
